@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import ActivityKit
 import Observation
 
 @main
@@ -21,19 +22,23 @@ final class DevoirsStore {
     var misAJour: String?
     var horsLigne = false
     var chargement = false
-    var messageSynchro: String?
+    /// Bandeau discret en bas de l'écran (disparaît tout seul).
+    var bandeau: String?
+    var dernierBilanRappels: String?
+    var session: Activity<SessionTravailAttributes>?
 
     init() {
         if let cache = DevoirsAPI.enCache() {
             devoirs = cache.devoirs
             misAJour = cache.misAJour
         }
+        session = Activity<SessionTravailAttributes>.activities.first
     }
 
     var aFaire: [Devoir] { devoirs.filter { !$0.fait } }
     var totalMinutes: Int { aFaire.compactMap(\.minutes).reduce(0, +) }
+    var nbPrepares: Int { aFaire.filter(\.prepare).count }
 
-    /// Devoirs groupés par date de rendu.
     var parJour: [(date: Date, devoirs: [Devoir])] {
         Dictionary(grouping: devoirs, by: { $0.echeance })
             .sorted { $0.key < $1.key }
@@ -41,38 +46,80 @@ final class DevoirsStore {
     }
 
     var texteMiseAJour: String {
-        guard let misAJour, let date = ISO8601DateFormatter.local.date(from: misAJour) else { return "Jamais synchronisé" }
+        guard let misAJour, let date = ISO8601DateFormatter.local.date(from: misAJour) else { return "Pas encore synchronisé" }
         let rel = date.formatted(.relative(presentation: .named).locale(Locale(identifier: "fr_FR")))
-        return horsLigne ? "Hors de la maison · données de \(rel)" : "Mis à jour \(rel)"
+        return horsLigne ? "Hors de la maison · données \(rel)" : "Mis à jour \(rel)"
     }
 
     func actualiser(synchroniserRappels: Bool) async {
+        guard !chargement else { return }
         chargement = true
         defer { chargement = false }
         do {
             let r = try await DevoirsAPI.telecharger()
-            devoirs = r.devoirs
-            misAJour = r.misAJour
-            horsLigne = false
+            withAnimation(.snappy) {
+                devoirs = r.devoirs
+                misAJour = r.misAJour
+                horsLigne = false
+            }
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             horsLigne = true
         }
-        if synchroniserRappels { await synchroniser() }
+        if synchroniserRappels { await synchroniser(silencieux: true) }
     }
 
-    func synchroniser() async {
-        let liste = UserDefaults.standard.string(forKey: "remindersList") ?? "Devoirs"
+    /// silencieux : aucun message si rien n'a changé.
+    func synchroniser(silencieux: Bool) async {
+        let nom = UserDefaults.standard.string(forKey: "remindersList") ?? ""
         do {
-            let b = try await RemindersSync.shared.synchroniser(devoirs, liste: liste.isEmpty ? "Devoirs" : liste)
-            if b.crees + b.modifies + b.termines == 0 {
-                messageSynchro = "Rappels déjà à jour"
-            } else {
-                messageSynchro = "Rappels : \(b.crees) ajouté(s), \(b.modifies) mis à jour, \(b.termines) terminé(s)"
-            }
+            let b = try await RemindersSync.shared.synchroniser(devoirs, liste: nom.isEmpty ? "Devoirs" : nom)
+            var parties: [String] = []
+            if b.crees > 0 { parties.append("\(b.crees) ajouté\(b.crees > 1 ? "s" : "")") }
+            if b.modifies > 0 { parties.append("\(b.modifies) mis à jour") }
+            if b.termines > 0 { parties.append("\(b.termines) coché\(b.termines > 1 ? "s" : "")") }
+            if b.doublons > 0 { parties.append("\(b.doublons) doublon\(b.doublons > 1 ? "s" : "") supprimé\(b.doublons > 1 ? "s" : "")") }
+            dernierBilanRappels = parties.isEmpty ? "Rappels à jour" : "Rappels : " + parties.joined(separator: ", ")
+            if !parties.isEmpty || !silencieux { afficher(dernierBilanRappels!) }
         } catch {
-            messageSynchro = error.localizedDescription
+            dernierBilanRappels = error.localizedDescription
+            afficher(error.localizedDescription)
         }
+    }
+
+    func afficher(_ texte: String) {
+        withAnimation(.snappy) { bandeau = texte }
+    }
+
+    // MARK: Live Activity
+
+    func commencer(_ devoir: Devoir) async {
+        await terminerSession()
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            afficher("Active les Activités en direct dans Réglages › Devoirs")
+            return
+        }
+        let minutes = max(devoir.minutes ?? 30, 5)
+        let attributs = SessionTravailAttributes(
+            devoirKey: devoir.key, matiere: devoir.matiere, titre: devoir.titre, symbole: devoir.symbole,
+            categorie: devoir.categorie ?? "", minutes: minutes, prepare: devoir.prepare)
+        let etat = SessionTravailAttributes.ContentState(debut: .now, fin: .now.addingTimeInterval(Double(minutes) * 60))
+        do {
+            session = try Activity.request(
+                attributes: attributs,
+                content: ActivityContent(state: etat, staleDate: etat.fin.addingTimeInterval(3600)),
+                pushType: nil)
+            afficher("Session lancée · \(Format.duree(minutes))")
+        } catch {
+            afficher("Impossible de lancer la session")
+        }
+    }
+
+    func terminerSession() async {
+        for activite in Activity<SessionTravailAttributes>.activities {
+            await activite.end(nil, dismissalPolicy: .immediate)
+        }
+        session = nil
     }
 }
 

@@ -23,9 +23,11 @@ struct Devoir: Codable, Identifiable, Hashable {
     let faisable: Bool?
     let resume: String
     let raisonNonFaisable: String
-    let brouillonHTML: String
+    let brouillonHTML: String?
     let sources: [String]
     let url: String
+    let brouillonMarkdown: String?
+    let alias: [String]?        // identifiants des doublons PRONOTE fusionnés dans ce devoir
 }
 
 extension Devoir {
@@ -76,6 +78,32 @@ extension Devoir {
         }
     }
 
+    /// Tous les identifiants qui désignent ce devoir (doublons compris).
+    var identifiants: [String] { [id] + (alias ?? []) }
+
+    var prepare: Bool { analyse && faisable == true }
+
+    var statut: (texte: String, symbole: String, couleur: Color) {
+        if fait { return ("Fait", "checkmark.circle.fill", .green) }
+        if !analyse { return ("Analyse en cours", "hourglass", .gray) }
+        return faisable == true
+            ? ("Brouillon prêt", "sparkles", .blue)
+            : ("À faire toi-même", "person.fill", .orange)
+    }
+
+    var joursRestants: Int {
+        Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: echeance).day ?? 0
+    }
+
+    var texteJoursRestants: String {
+        switch joursRestants {
+        case ..<0: return "En retard"
+        case 0: return "Aujourd'hui"
+        case 1: return "Demain"
+        default: return "Dans \(joursRestants) j"
+        }
+    }
+
     var etat: String {
         if fait { return "✔ Fait" }
         if !analyse { return "⏳ Analyse en cours" }
@@ -112,12 +140,12 @@ extension Devoir {
                titre: "Recueil de poésie Baudelaire", pourLe: "2027-01-04", consigne: "Faire le recueil de poésie",
                fait: false, analyse: true, minutes: 150, categorie: "LONG", faisable: true,
                resume: "Construire un recueil avec 4 poèmes, une préface et un poème personnel.",
-               raisonNonFaisable: "", brouillonHTML: "", sources: [], url: ""),
+               raisonNonFaisable: "", brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil),
         Devoir(id: "#DEV-exemple2", key: "exemple2", matiere: "Maths", matierePronote: "MATHEMATIQUES",
                titre: "Exercices 12 à 15 p. 84", pourLe: "2027-01-05", consigne: "Ex 12 à 15 p 84",
                fait: false, analyse: true, minutes: 30, categorie: "MOYEN", faisable: true,
                resume: "Quatre exercices sur les fonctions affines.", raisonNonFaisable: "",
-               brouillonHTML: "", sources: [], url: ""),
+               brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil),
     ]
 }
 

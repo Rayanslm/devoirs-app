@@ -10,63 +10,50 @@ struct ContentView: View {
     var body: some View {
         NavigationStack(path: $chemin) {
             ScrollView {
-                GlassEffectContainer(spacing: 16) {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ResumeCarte()
-                        if store.devoirs.isEmpty {
-                            VideCarte()
-                        }
-                        ForEach(store.parJour, id: \.date) { groupe in
+                VStack(alignment: .leading, spacing: 22) {
+                    EnTete()
+                    if let session = store.session {
+                        SessionEnCoursCarte(attributs: session.attributes, etat: session.content.state)
+                    }
+                    if store.devoirs.isEmpty {
+                        VideCarte()
+                    }
+                    ForEach(store.parJour, id: \.date) { groupe in
+                        VStack(alignment: .leading, spacing: 10) {
                             Text(Format.jour(groupe.date))
-                                .font(.headline)
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                                .padding(.leading, 6)
-                                .padding(.top, 6)
+                                .padding(.leading, 4)
                             ForEach(groupe.devoirs) { devoir in
                                 NavigationLink(value: devoir) {
-                                    DevoirCarte(devoir: devoir)
+                                    DevoirLigne(devoir: devoir)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
-                    .padding()
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 40)
             }
-            .background(FondDegrade())
-            .navigationTitle("Devoirs")
-            .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
+            .background(Color(.systemGroupedBackground))
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await store.synchroniser() }
-                    } label: {
-                        Label("Rappels", systemImage: "checklist")
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        reglages = true
-                    } label: {
-                        Label("Réglages", systemImage: "gearshape")
-                    }
+                    Button("Réglages", systemImage: "gearshape") { reglages = true }
                 }
             }
+            .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
             .refreshable { await store.actualiser(synchroniserRappels: autoSync) }
             .sheet(isPresented: $reglages) { ReglagesView() }
-            .alert(store.messageSynchro ?? "", isPresented: Binding(
-                get: { store.messageSynchro != nil },
-                set: { if !$0 { store.messageSynchro = nil } })) {
-                Button("OK", role: .cancel) {}
-            }
             .onOpenURL { url in
-                // devoirs://devoir/<clé> depuis un widget
+                // devoirs://devoir/<clé> depuis un widget ou la Live Activity
                 guard url.host() == "devoir", let cle = url.pathComponents.last,
                       let devoir = store.devoirs.first(where: { $0.key == cle }) else { return }
                 chemin = NavigationPath()
                 chemin.append(devoir)
             }
         }
+        .overlay(alignment: .bottom) { Bandeau() }
         .task { await store.actualiser(synchroniserRappels: autoSync) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.actualiser(synchroniserRappels: autoSync) } }
@@ -74,102 +61,164 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Cartes
+// MARK: - En-tête
 
-struct ResumeCarte: View {
+struct EnTete: View {
     @Environment(DevoirsStore.self) private var store
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(store.aFaire.count)")
-                    .font(.system(size: 52, weight: .bold, design: .rounded))
-                    .contentTransition(.numericText())
-                VStack(alignment: .leading) {
-                    Text(store.aFaire.count > 1 ? "devoirs à faire" : "devoir à faire")
-                        .font(.title3.weight(.semibold))
-                    Text("≈ \(Format.duree(store.totalMinutes)) de travail")
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image("Logo")
+                    .resizable()
+                    .frame(width: 44, height: 44)
+                    .clipShape(.rect(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Devoirs").font(.largeTitle.bold())
+                    HStack(spacing: 4) {
+                        if store.chargement {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: store.horsLigne ? "wifi.slash" : "checkmark.circle")
+                        }
+                        Text(store.texteMiseAJour)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                Spacer()
-                if store.chargement { ProgressView() }
             }
-            HStack(spacing: 6) {
-                Image(systemName: store.horsLigne ? "wifi.slash" : "checkmark.icloud")
-                Text(store.texteMiseAJour)
+            HStack(spacing: 10) {
+                Chiffre(valeur: "\(store.aFaire.count)", libelle: store.aFaire.count > 1 ? "à faire" : "à faire")
+                Chiffre(valeur: Format.duree(store.totalMinutes), libelle: "de travail")
+                Chiffre(valeur: "\(store.nbPrepares)", libelle: store.nbPrepares > 1 ? "préparés" : "préparé")
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .padding(.top, 8)
     }
 }
 
-struct DevoirCarte: View {
+struct Chiffre: View {
+    let valeur: String
+    let libelle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(valeur)
+                .font(.title3.weight(.bold))
+                .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(libelle).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - Lignes
+
+struct DevoirLigne: View {
     let devoir: Devoir
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(spacing: 14) {
             Image(systemName: devoir.symbole)
-                .font(.title2)
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(devoir.couleur.gradient, in: .rect(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(devoir.matiere)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(devoir.pastille) \(devoir.dureeTexte)")
-                        .font(.subheadline.weight(.bold))
-                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(devoir.couleur)
+                .frame(width: 42, height: 42)
+                .background(devoir.couleur.opacity(0.14), in: .rect(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
                 Text(devoir.titre)
-                    .font(.headline)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
                     .strikethrough(devoir.fait)
-                Text(devoir.etat)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(devoir.matiere)
+                    Text("·")
+                    Label(devoir.statut.texte, systemImage: devoir.statut.symbole)
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(devoir.statut.couleur)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
+            Spacer(minLength: 8)
+            Text(devoir.dureeTexte)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(devoir.couleur)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(devoir.couleur.opacity(0.12), in: .capsule)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(devoir.couleur.opacity(0.12)).interactive(), in: .rect(cornerRadius: 24))
-        .opacity(devoir.fait ? 0.55 : 1)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+        .opacity(devoir.fait ? 0.5 : 1)
+        .contentShape(.rect)
+    }
+}
+
+struct SessionEnCoursCarte: View {
+    @Environment(DevoirsStore.self) private var store
+    let attributs: SessionTravailAttributes
+    let etat: SessionTravailAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "timer").font(.title3).foregroundStyle(attributs.couleur)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Session en cours").font(.caption).foregroundStyle(.secondary)
+                Text(attributs.titre).font(.subheadline.weight(.semibold)).lineLimit(1)
+            }
+            Spacer()
+            Text(timerInterval: etat.debut...etat.fin, countsDown: true)
+                .font(.headline.monospacedDigit())
+                .frame(width: 70, alignment: .trailing)
+            Button("Terminer", systemImage: "stop.fill") {
+                Task { await store.terminerSession() }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+        }
+        .padding(14)
+        .background(attributs.couleur.opacity(0.1), in: .rect(cornerRadius: 20, style: .continuous))
     }
 }
 
 struct VideCarte: View {
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "party.popper.fill").font(.largeTitle)
+            Image(systemName: "checkmark.seal").font(.largeTitle).foregroundStyle(.green)
             Text("Aucun devoir à venir").font(.headline)
             Text("Tire vers le bas pour actualiser depuis la maison.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(30)
         .frame(maxWidth: .infinity)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
     }
 }
 
-struct FondDegrade: View {
-    @Environment(\.colorScheme) private var scheme
+/// Petit message en bas de l'écran, sans bloquer, qui disparaît tout seul.
+struct Bandeau: View {
+    @Environment(DevoirsStore.self) private var store
 
     var body: some View {
-        MeshGradient(
-            width: 3, height: 3,
-            points: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [0.6, 0.45], [1, 0.5], [0, 1], [0.5, 1], [1, 1]],
-            colors: scheme == .dark
-                ? [.indigo, .blue, .purple, .blue, .black, .teal, .purple, .indigo, .blue]
-                : [.blue.opacity(0.55), .cyan.opacity(0.45), .purple.opacity(0.45),
-                   .mint.opacity(0.4), .white, .blue.opacity(0.35),
-                   .purple.opacity(0.4), .teal.opacity(0.45), .indigo.opacity(0.45)]
-        )
-        .ignoresSafeArea()
+        if let texte = store.bandeau {
+            Text(texte)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .onTapGesture { withAnimation(.snappy) { store.bandeau = nil } }
+                .task(id: texte) {
+                    try? await Task.sleep(for: .seconds(2.5))
+                    withAnimation(.snappy) { store.bandeau = nil }
+                }
+        }
     }
 }

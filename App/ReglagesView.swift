@@ -14,9 +14,12 @@ struct ReglagesView: View {
                     Toggle("Synchroniser automatiquement", isOn: $autoSync)
                     TextField("Nom de la liste", text: $liste)
                     Button {
-                        Task { await store.synchroniser() }
+                        Task { await store.synchroniser(silencieux: false) }
                     } label: {
                         Label("Synchroniser maintenant", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    if let bilan = store.dernierBilanRappels {
+                        Text(bilan).font(.footnote).foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("Rappels")

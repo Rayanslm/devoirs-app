@@ -25,6 +25,7 @@ final class RemindersSync {
         var crees = 0
         var modifies = 0
         var termines = 0
+        var doublons = 0
     }
 
     func synchroniser(_ devoirs: [Devoir], liste: String) async throws -> Bilan {
@@ -33,8 +34,28 @@ final class RemindersSync {
         let existants = await rappels(dans: calendrier)
         var bilan = Bilan()
 
+        var dejaVus = Set<String>()
+
         for devoir in devoirs {
-            if let rappel = existants.first(where: { ($0.notes ?? "").contains(devoir.id) }) {
+            // tous les rappels de ce devoir (son identifiant ou celui d'un doublon PRONOTE fusionné)
+            let lies = existants.filter { r in
+                let notes = r.notes ?? ""
+                return devoir.identifiants.contains { notes.contains($0) }
+            }
+            .filter { !dejaVus.contains($0.calendarItemIdentifier) }
+            .sorted { a, b in
+                // on garde de préférence celui qui porte l'identifiant principal
+                ((a.notes ?? "").contains(devoir.id) ? 0 : 1) < ((b.notes ?? "").contains(devoir.id) ? 0 : 1)
+            }
+            lies.forEach { dejaVus.insert($0.calendarItemIdentifier) }
+
+            // doublons : on ne garde qu'un rappel par devoir
+            for doublon in lies.dropFirst() {
+                try store.remove(doublon, commit: false)
+                bilan.doublons += 1
+            }
+
+            if let rappel = lies.first {
                 var change = false
                 if devoir.fait {
                     if !rappel.isCompleted {

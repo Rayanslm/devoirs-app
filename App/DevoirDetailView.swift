@@ -1,122 +1,159 @@
 import SwiftUI
-import WebKit
 
 struct DevoirDetailView: View {
     let devoir: Devoir
-    @Environment(\.openURL) private var openURL
+    @Environment(DevoirsStore.self) private var store
+
+    private var sessionEnCours: Bool { store.session?.attributes.devoirKey == devoir.key }
+
+    private var liens: [URL] {
+        devoir.consigne.split(whereSeparator: { $0 == " " || $0 == "\n" })
+            .compactMap { mot in mot.hasPrefix("http") ? URL(string: String(mot)) : nil }
+    }
+
+    private var consigneSansLiens: String {
+        devoir.consigne.split(separator: " ").filter { !$0.hasPrefix("http") }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: devoir.symbole)
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background(devoir.couleur.gradient, in: .rect(cornerRadius: 10))
-                    VStack(alignment: .leading) {
-                        Text(devoir.matiere).font(.headline)
-                        Text("Pour \(Format.jour(devoir.echeance).lowercased())")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(devoir.pastille) \(devoir.dureeTexte)")
-                        .font(.title3.weight(.bold))
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                entete
+                boutonSession
                 if !devoir.resume.isEmpty {
-                    Text(devoir.resume).font(.callout)
+                    Section2(titre: "À faire") {
+                        Text(devoir.resume)
+                    }
                 }
-                Text(devoir.etat).font(.footnote.weight(.semibold))
+                Section2(titre: "Consigne PRONOTE") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !consigneSansLiens.isEmpty { Text(consigneSansLiens) }
+                        ForEach(liens, id: \.self) { lien in
+                            Link(destination: lien) {
+                                Label(lien.host()?.replacingOccurrences(of: "www.", with: "") ?? "Ouvrir le lien",
+                                      systemImage: "arrow.up.right.square")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                        }
+                    }
+                }
                 if devoir.faisable == false, !devoir.raisonNonFaisable.isEmpty {
-                    Text(devoir.raisonNonFaisable).font(.footnote).foregroundStyle(.secondary)
+                    Section2(titre: "Pourquoi à faire toi-même") {
+                        Text(devoir.raisonNonFaisable).foregroundStyle(.secondary)
+                    }
                 }
+                Section2(titre: devoir.prepare ? "Brouillon expliqué" : "Conseils") {
+                    if let md = devoir.brouillonMarkdown, !md.isEmpty {
+                        MarkdownView(md)
+                    } else {
+                        Text("Le brouillon apparaîtra ici après l'analyse.").foregroundStyle(.secondary)
+                    }
+                }
+                if !devoir.sources.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Sources consultées").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(devoir.sources, id: \.self) { s in
+                            if let u = URL(string: s) {
+                                Link(u.host() ?? s, destination: u).font(.caption)
+                            }
+                        }
+                    }
+                }
+                Text("Brouillon préparé par Claude : relis-le, comprends-le et refais-le avec tes mots.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular.tint(devoir.couleur.opacity(0.12)), in: .rect(cornerRadius: 26))
-            .padding(.horizontal)
-            .padding(.bottom, 8)
-
-            HTMLView(html: pageHTML)
-                .ignoresSafeArea(edges: .bottom)
+            .padding(20)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .background(FondDegrade())
-        .navigationTitle(devoir.titre)
+        .background(Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: devoir.titre + "\n\n" + devoir.resume)
-            }
-            if let lien = URL(string: devoir.url), !devoir.url.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { openURL(lien) } label: { Label("Ouvrir dans Safari", systemImage: "safari") }
-                }
+                ShareLink(item: "\(devoir.matiere) — \(devoir.titre)\n\n\(devoir.brouillonMarkdown ?? devoir.resume)")
             }
         }
     }
 
-    private var pageHTML: String {
-        let consigne = devoir.consigne
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-        let corps = devoir.brouillonHTML.isEmpty
-            ? "<p class=\"vide\">Le brouillon n'est pas encore prêt. Il apparaîtra ici après l'analyse.</p>"
-            : devoir.brouillonHTML
-        let sources = devoir.sources.map { "<a href=\"\($0)\">\(URL(string: $0)?.host() ?? $0)</a>" }.joined(separator: " · ")
-        return """
-        <!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-        :root { color-scheme: light dark; }
-        body { font: -apple-system-body; margin: 0; padding: 6px 20px 60px; background: transparent; line-height: 1.5; -webkit-text-size-adjust: 100%; }
-        .bloc { background: rgba(255,255,255,.72); border-radius: 22px; padding: 4px 18px 10px; margin-bottom: 14px; }
-        @media (prefers-color-scheme: dark) { .bloc { background: rgba(28,28,30,.72); } }
-        h1 { font-size: 1.35em; } h2 { font-size: 1.15em; margin-top: 1.4em; } h3 { font-size: 1.02em; }
-        blockquote { border-left: 3px solid #0a84ff; margin: 10px 0; padding: 2px 12px; opacity: .85; }
-        table { border-collapse: collapse; width: 100%; font-size: .92em; } td, th { border: 1px solid #8884; padding: 6px; }
-        a { color: #0a84ff; word-break: break-word; } .petit { font-size: .85em; opacity: .7; } .vide { opacity: .7; }
-        code { font-family: ui-monospace; }
-        </style></head><body>
-        <div class="bloc"><p class="petit">Consigne PRONOTE</p><p>\(consigne)</p></div>
-        <div class="bloc">\(corps)</div>
-        \(sources.isEmpty ? "" : "<p class=\"petit\">Sources : \(sources)</p>")
-        <p class="petit">Brouillon préparé par Claude : relis-le, comprends-le et refais-le avec tes mots.</p>
-        </body></html>
-        """
+    private var entete: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(devoir.matiere, systemImage: devoir.symbole)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(devoir.couleur)
+            Text(devoir.titre)
+                .font(.title.bold())
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Etiquette(texte: Format.jour(devoir.echeance), symbole: "calendar", couleur: .secondary)
+                Etiquette(texte: devoir.dureeTexte, symbole: "clock", couleur: devoir.couleur)
+                Etiquette(texte: devoir.statut.texte, symbole: devoir.statut.symbole, couleur: devoir.statut.couleur)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var boutonSession: some View {
+        if !devoir.fait {
+            if sessionEnCours, let session = store.session {
+                HStack {
+                    Label {
+                        Text(timerInterval: session.content.state.debut...session.content.state.fin, countsDown: true)
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "timer")
+                    }
+                    .font(.headline)
+                    Spacer()
+                    Button("Terminer", systemImage: "stop.fill") {
+                        Task { await store.terminerSession() }
+                    }
+                    .buttonStyle(.glass)
+                }
+            } else {
+                Button {
+                    Task { await store.commencer(devoir) }
+                } label: {
+                    Label("Commencer · \(devoir.dureeTexte)", systemImage: "play.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(devoir.couleur)
+            }
+        }
     }
 }
 
-/// Affiche le brouillon (HTML généré par le mini-PC) ; les liens s'ouvrent dans Safari.
-struct HTMLView: UIViewRepresentable {
-    let html: String
+struct Section2<Contenu: View>: View {
+    let titre: String
+    @ViewBuilder let contenu: Contenu
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let vue = WKWebView()
-        vue.isOpaque = false
-        vue.backgroundColor = .clear
-        vue.scrollView.backgroundColor = .clear
-        vue.navigationDelegate = context.coordinator
-        return vue
-    }
-
-    func updateUIView(_ vue: WKWebView, context: Context) {
-        guard context.coordinator.dernierHTML != html else { return }
-        context.coordinator.dernierHTML = html
-        vue.loadHTMLString(html, baseURL: nil)
-    }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        var dernierHTML = ""
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if action.navigationType == .linkActivated, let url = action.request.url {
-                UIApplication.shared.open(url)
-                decisionHandler(.cancel)
-            } else {
-                decisionHandler(.allow)
-            }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(titre)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            contenu
         }
+    }
+}
+
+struct Etiquette: View {
+    let texte: String
+    let symbole: String
+    let couleur: Color
+
+    var body: some View {
+        Label(texte, systemImage: symbole)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(couleur)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(.tertiarySystemFill), in: .capsule)
     }
 }

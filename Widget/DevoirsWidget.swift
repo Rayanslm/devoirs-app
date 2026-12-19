@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import ActivityKit
 
 struct DevoirsEntry: TimelineEntry {
     let date: Date
@@ -7,6 +8,7 @@ struct DevoirsEntry: TimelineEntry {
     let horsLigne: Bool
 
     var totalMinutes: Int { devoirs.compactMap(\.minutes).reduce(0, +) }
+    var nbPrepares: Int { devoirs.filter(\.prepare).count }
 }
 
 struct DevoirsProvider: TimelineProvider {
@@ -30,7 +32,9 @@ struct DevoirsProvider: TimelineProvider {
             } else {
                 entry = entree(depuis: DevoirsAPI.enCache(), horsLigne: true)
             }
-            completion(Timeline(entries: [entry], policy: .after(.now.addingTimeInterval(45 * 60))))
+            // recharge dans 45 min, et à minuit pour mettre à jour « demain » / « dans X j »
+            let minuit = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400))
+            completion(Timeline(entries: [entry], policy: .after(min(.now.addingTimeInterval(45 * 60), minuit))))
         }
     }
 
@@ -38,7 +42,7 @@ struct DevoirsProvider: TimelineProvider {
         let debutJour = Calendar.current.startOfDay(for: .now)
         let liste = (reponse?.devoirs ?? [])
             .filter { !$0.fait && $0.echeance >= debutJour }
-            .sorted { $0.echeance < $1.echeance }
+            .sorted { ($0.echeance, -($0.minutes ?? 0)) < ($1.echeance, -($1.minutes ?? 0)) }
         return DevoirsEntry(date: .now, devoirs: liste, horsLigne: horsLigne)
     }
 }
@@ -52,33 +56,44 @@ struct DevoirsWidgetView: View {
     var body: some View {
         switch famille {
         case .accessoryInline:
-            Text("📚 \(entry.devoirs.count) devoir\(entry.devoirs.count > 1 ? "s" : "") · \(Format.duree(entry.totalMinutes))")
-        case .accessoryCircular:
-            VStack(spacing: 0) {
-                Image(systemName: "book.closed.fill").font(.caption)
-                Text("\(entry.devoirs.count)").font(.title2.weight(.bold))
+            if let d = entry.devoirs.first {
+                Label("\(d.matiere) \(d.texteJoursRestants.lowercased()) · \(d.dureeTexte)", systemImage: "book.closed")
+            } else {
+                Label("Aucun devoir", systemImage: "checkmark.circle")
             }
+        case .accessoryCircular:
+            Gauge(value: Double(entry.nbPrepares), in: 0...Double(max(entry.devoirs.count, 1))) {
+                Image(systemName: "book.closed.fill")
+            } currentValueLabel: {
+                Text("\(entry.devoirs.count)")
+            }
+            .gaugeStyle(.accessoryCircular)
             .widgetAccentable()
             .containerBackground(for: .widget) { AccessoryWidgetBackground() }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Text("📚 \(entry.devoirs.count) · \(Format.duree(entry.totalMinutes))")
-                    .font(.headline)
-                    .widgetAccentable()
                 if let d = entry.devoirs.first {
-                    Text(d.titre).font(.caption).lineLimit(1)
-                    Text("\(Format.jourCourt(d.echeance)) · \(d.dureeTexte)").font(.caption2).foregroundStyle(.secondary)
+                    Label(d.texteJoursRestants, systemImage: d.statut.symbole)
+                        .font(.caption.weight(.semibold))
+                        .widgetAccentable()
+                    Text(d.titre).font(.headline).lineLimit(1)
+                    Text("\(d.matiere) · \(d.dureeTexte) · \(d.statut.texte)").font(.caption2).lineLimit(1)
                 } else {
+                    Text("Devoirs").font(.headline).widgetAccentable()
                     Text("Rien à faire 🎉").font(.caption)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .containerBackground(for: .widget) { Color.clear }
         case .systemSmall:
             PetitWidget(entry: entry)
-                .containerBackground(for: .widget) { FondWidget() }
+                .containerBackground(for: .widget) { Color(.systemBackground) }
+        case .systemLarge:
+            ListeWidget(entry: entry, limite: 5, detaille: true)
+                .containerBackground(for: .widget) { Color(.systemBackground) }
         default:
-            ListeWidget(entry: entry, limite: famille == .systemLarge ? 6 : 3)
-                .containerBackground(for: .widget) { FondWidget() }
+            ListeWidget(entry: entry, limite: 3, detaille: false)
+                .containerBackground(for: .widget) { Color(.systemBackground) }
         }
     }
 }
@@ -87,20 +102,36 @@ struct PetitWidget: View {
     let entry: DevoirsEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("\(entry.devoirs.count)").font(.system(size: 34, weight: .bold, design: .rounded))
-                Spacer()
-                Image(systemName: entry.horsLigne ? "wifi.slash" : "book.closed.fill").foregroundStyle(.secondary)
-            }
-            Text("≈ \(Format.duree(entry.totalMinutes))").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 6) {
             if let d = entry.devoirs.first {
-                Text(d.matiere).font(.caption2.weight(.semibold)).foregroundStyle(d.couleur)
-                Text(d.titre).font(.footnote.weight(.semibold)).lineLimit(2)
-                Text("\(Format.jourCourt(d.echeance)) · \(d.pastille) \(d.dureeTexte)").font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    Image(systemName: d.symbole)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(d.couleur)
+                        .frame(width: 26, height: 26)
+                        .background(d.couleur.opacity(0.15), in: .rect(cornerRadius: 7, style: .continuous))
+                    Spacer()
+                    Text(d.texteJoursRestants)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(d.joursRestants <= 1 ? .red : .secondary)
+                }
+                Text(d.titre).font(.subheadline.weight(.semibold)).lineLimit(3)
+                Spacer(minLength: 0)
+                Label(d.statut.texte, systemImage: d.statut.symbole)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(d.statut.couleur)
+                    .lineLimit(1)
+                HStack {
+                    Label(d.dureeTexte, systemImage: "clock").font(.caption2.weight(.semibold))
+                    Spacer()
+                    if entry.devoirs.count > 1 {
+                        Text("+\(entry.devoirs.count - 1)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                }
             } else {
-                Text("Aucun devoir 🎉").font(.footnote.weight(.semibold))
+                Image(systemName: "checkmark.seal.fill").font(.title).foregroundStyle(.green)
+                Spacer()
+                Text("Aucun devoir à venir").font(.subheadline.weight(.semibold))
             }
         }
         .widgetURL(entry.devoirs.first.flatMap { URL(string: "devoirs://devoir/\($0.key)") })
@@ -110,46 +141,149 @@ struct PetitWidget: View {
 struct ListeWidget: View {
     let entry: DevoirsEntry
     let limite: Int
+    let detaille: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("📚 Devoirs").font(.headline)
+        VStack(alignment: .leading, spacing: detaille ? 12 : 9) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Devoirs").font(.headline)
                 Spacer()
-                Text("\(entry.devoirs.count) · \(Format.duree(entry.totalMinutes))")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(entry.devoirs.count) à faire · \(Format.duree(entry.totalMinutes)) · \(entry.nbPrepares) préparé\(entry.nbPrepares > 1 ? "s" : "")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             if entry.devoirs.isEmpty {
                 Spacer()
-                Text("Aucun devoir à venir 🎉").font(.subheadline).frame(maxWidth: .infinity)
+                Label("Aucun devoir à venir", systemImage: "checkmark.seal.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.green)
+                    .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ForEach(entry.devoirs.prefix(limite)) { d in
                     Link(destination: URL(string: "devoirs://devoir/\(d.key)")!) {
-                        HStack(spacing: 8) {
-                            Image(systemName: d.symbole)
-                                .font(.caption)
-                                .foregroundStyle(.white)
-                                .frame(width: 26, height: 26)
-                                .background(d.couleur.gradient, in: .rect(cornerRadius: 7))
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(d.titre).font(.caption.weight(.semibold)).lineLimit(1)
-                                Text("\(d.matiere) · \(Format.jourCourt(d.echeance))").font(.caption2).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("\(d.pastille) \(d.dureeTexte)").font(.caption.weight(.bold))
-                        }
+                        LigneWidget(devoir: d, detaille: detaille)
                     }
                 }
                 Spacer(minLength: 0)
+                if entry.horsLigne {
+                    Label("Dernière version connue", systemImage: "wifi.slash")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
     }
 }
 
-struct FondWidget: View {
+struct LigneWidget: View {
+    let devoir: Devoir
+    let detaille: Bool
+
     var body: some View {
-        LinearGradient(colors: [.blue.opacity(0.25), .purple.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        HStack(alignment: detaille ? .top : .center, spacing: 10) {
+            Image(systemName: devoir.symbole)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(devoir.couleur)
+                .frame(width: 30, height: 30)
+                .background(devoir.couleur.opacity(0.15), in: .rect(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(devoir.titre).font(.footnote.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 4) {
+                    Text("\(devoir.matiere) · \(devoir.texteJoursRestants)")
+                    Image(systemName: devoir.statut.symbole).foregroundStyle(devoir.statut.couleur)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                if detaille, !devoir.resume.isEmpty {
+                    Text(devoir.resume).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 4)
+            Text(devoir.dureeTexte)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(devoir.couleur)
+        }
+    }
+}
+
+// MARK: - Live Activity
+
+struct SessionLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: SessionTravailAttributes.self) { context in
+            let a = context.attributes
+            let periode = context.state.debut...context.state.fin
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: a.symbole)
+                        .font(.headline)
+                        .foregroundStyle(a.couleur)
+                        .frame(width: 40, height: 40)
+                        .background(a.couleur.opacity(0.2), in: .rect(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.titre).font(.headline).lineLimit(1)
+                        Text("\(a.matiere) · \(a.prepare ? "brouillon prêt" : "à faire toi-même")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(timerInterval: periode, countsDown: true)
+                            .font(.title2.weight(.bold).monospacedDigit())
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 96, alignment: .trailing)
+                        Text("sur \(Format.duree(a.minutes))").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                ProgressView(timerInterval: periode, countsDown: false) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .tint(a.couleur)
+            }
+            .padding(16)
+            .widgetURL(URL(string: "devoirs://devoir/\(a.devoirKey)"))
+        } dynamicIsland: { context in
+            let a = context.attributes
+            let periode = context.state.debut...context.state.fin
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Image(systemName: a.symbole).font(.title2).foregroundStyle(a.couleur).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(timerInterval: periode, countsDown: true)
+                        .font(.title3.weight(.bold).monospacedDigit())
+                        .frame(width: 80, alignment: .trailing)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    VStack(spacing: 0) {
+                        Text(a.titre).font(.headline).lineLimit(1)
+                        Text(a.matiere).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    ProgressView(timerInterval: periode, countsDown: false) {
+                        EmptyView()
+                    } currentValueLabel: {
+                        EmptyView()
+                    }
+                    .tint(a.couleur)
+                    .padding(.horizontal, 4)
+                }
+            } compactLeading: {
+                Image(systemName: a.symbole).foregroundStyle(a.couleur)
+            } compactTrailing: {
+                Text(timerInterval: periode, countsDown: true)
+                    .monospacedDigit()
+                    .frame(width: 48)
+            } minimal: {
+                Image(systemName: "timer").foregroundStyle(a.couleur)
+            }
+            .widgetURL(URL(string: "devoirs://devoir/\(a.devoirKey)"))
+            .keylineTint(a.couleur)
+        }
     }
 }
 
@@ -161,7 +295,7 @@ struct DevoirsWidget: Widget {
             DevoirsWidgetView(entry: entry)
         }
         .configurationDisplayName("Devoirs")
-        .description("Tes prochains devoirs et le temps de travail estimé.")
+        .description("Tes prochains devoirs : temps estimé, jours restants et brouillon prêt ou non.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
@@ -171,5 +305,6 @@ struct DevoirsWidget: Widget {
 struct DevoirsWidgetBundle: WidgetBundle {
     var body: some Widget {
         DevoirsWidget()
+        SessionLiveActivity()
     }
 }

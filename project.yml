@@ -48,6 +48,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
+        NSSupportsLiveActivities: true
         NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes devoirs analysés.
         NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
