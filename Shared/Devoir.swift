@@ -1,0 +1,143 @@
+import Foundation
+import SwiftUI
+
+/// Réponse de http://<minipc>:8790/api/devoirs.json (générée par /opt/devoirs-ia/analyse.py).
+struct DevoirsResponse: Codable {
+    let version: Int
+    let misAJour: String
+    let devoirs: [Devoir]
+}
+
+struct Devoir: Codable, Identifiable, Hashable {
+    let id: String              // « #DEV-xxxxxxxx », sert aussi à retrouver le rappel
+    let key: String
+    let matiere: String
+    let matierePronote: String
+    let titre: String
+    let pourLe: String          // AAAA-MM-JJ
+    let consigne: String
+    let fait: Bool
+    let analyse: Bool
+    let minutes: Int?
+    let categorie: String?      // COURT / MOYEN / LONG
+    let faisable: Bool?
+    let resume: String
+    let raisonNonFaisable: String
+    let brouillonHTML: String
+    let sources: [String]
+    let url: String
+}
+
+extension Devoir {
+    static let jourFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    var echeance: Date { Devoir.jourFormatter.date(from: pourLe) ?? .distantFuture }
+
+    var dureeTexte: String { minutes.map(Format.duree) ?? "?" }
+
+    var pastille: String {
+        switch categorie {
+        case "COURT": return "🟢"
+        case "MOYEN": return "🟠"
+        case "LONG": return "🔴"
+        default: return "⚪"
+        }
+    }
+
+    var couleur: Color {
+        switch categorie {
+        case "COURT": return .green
+        case "MOYEN": return .orange
+        case "LONG": return .red
+        default: return .gray
+        }
+    }
+
+    var symbole: String {
+        switch matierePronote.uppercased() {
+        case "FRANCAIS": return "book.closed.fill"
+        case "MATHEMATIQUES", "CO INTER MATHS": return "function"
+        case "ANGLAIS LV1": return "globe.europe.africa.fill"
+        case "HIST.GEO.EN.MOR.CIV.": return "map.fill"
+        case "SC.PHYS.& PHYS.APPLI": return "flask.fill"
+        case "ECONOMIE-GESTION": return "chart.bar.fill"
+        case "ED.PHYSIQUE & SPORT.": return "figure.run"
+        case "ENS.TECHNOL.PROFESS.": return "wrench.and.screwdriver.fill"
+        case "PREVENT.-SANTE-ENV.": return "cross.case.fill"
+        case "ARTS APPL.CULT.ARTIS": return "paintpalette.fill"
+        default: return "graduationcap.fill"
+        }
+    }
+
+    var etat: String {
+        if fait { return "✔ Fait" }
+        if !analyse { return "⏳ Analyse en cours" }
+        return faisable == true ? "🤖 Brouillon prêt" : "🙋 À faire toi-même"
+    }
+
+    // MARK: Rappels
+
+    var titreRappel: String { "⏱️ \(dureeTexte) \(pastille) \(matiere) — \(titre)" }
+
+    var notesRappel: String {
+        [resume, "\(etat) : \(url)", "Consigne PRONOTE : \(consigne)", id]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    /// Priorité EventKit : 1 = haute, 5 = moyenne, 9 = basse, 0 = aucune.
+    var prioriteRappel: Int {
+        switch categorie {
+        case "LONG": return 1
+        case "MOYEN": return 5
+        case "COURT": return 9
+        default: return 0
+        }
+    }
+
+    var composantsEcheance: DateComponents {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: echeance)
+        return DateComponents(calendar: Calendar.current, year: c.year, month: c.month, day: c.day)
+    }
+
+    static let exemples: [Devoir] = [
+        Devoir(id: "#DEV-exemple1", key: "exemple1", matiere: "Français", matierePronote: "FRANCAIS",
+               titre: "Recueil de poésie Baudelaire", pourLe: "2027-01-04", consigne: "Faire le recueil de poésie",
+               fait: false, analyse: true, minutes: 150, categorie: "LONG", faisable: true,
+               resume: "Construire un recueil avec 4 poèmes, une préface et un poème personnel.",
+               raisonNonFaisable: "", brouillonHTML: "", sources: [], url: ""),
+        Devoir(id: "#DEV-exemple2", key: "exemple2", matiere: "Maths", matierePronote: "MATHEMATIQUES",
+               titre: "Exercices 12 à 15 p. 84", pourLe: "2027-01-05", consigne: "Ex 12 à 15 p 84",
+               fait: false, analyse: true, minutes: 30, categorie: "MOYEN", faisable: true,
+               resume: "Quatre exercices sur les fonctions affines.", raisonNonFaisable: "",
+               brouillonHTML: "", sources: [], url: ""),
+    ]
+}
+
+enum Format {
+    static func duree(_ m: Int) -> String {
+        if m < 60 { return "\(m) min" }
+        return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(String(format: "%02d", m % 60))"
+    }
+
+    static func jour(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Aujourd'hui" }
+        if cal.isDateInTomorrow(d) { return "Demain" }
+        return d.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "fr_FR"))).capitalized
+    }
+
+    static func jourCourt(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "Auj." }
+        if cal.isDateInTomorrow(d) { return "Demain" }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().locale(Locale(identifier: "fr_FR")))
+    }
+}

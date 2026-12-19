@@ -1,0 +1,72 @@
+name: Compiler l'app (IPA non signée pour Sideloadly)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choisir Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Générer le projet Xcode (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compiler
+        run: |
+          set -o pipefail
+          xcodebuild -project Devoirs.xcodeproj -target Devoirs -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
+          test -d build/Release-iphoneos/Devoirs.app
+
+      - name: Signaler les erreurs de compilation
+        if: failure()
+        run: |
+          grep -E "error:" build.log | sed -E "s#^$PWD/##" | sort -u | head -40 | while IFS= read -r ligne; do
+            echo "::error::${ligne//%/%25}"
+          done
+
+      - name: Créer l'IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Devoirs.app Payload/
+          ls Payload/Devoirs.app/PlugIns || true
+          zip -qry Devoirs.ipa Payload
+          ls -lh Devoirs.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Devoirs-ipa
+          path: Devoirs.ipa
+
+      - name: Publier dans la release « latest »
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Devoirs — dernière version
+          body: |
+            IPA non signée à installer avec Sideloadly (compte Apple gratuit, à réinstaller tous les 7 jours).
+            Compilation n°${{ github.run_number }} — commit ${{ github.sha }}
+          files: Devoirs.ipa
+          make_latest: true
