@@ -5,12 +5,16 @@ import Observation
 
 @main
 struct DevoirsApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = DevoirsStore()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(store)
+        }
+        .backgroundTask(.appRefresh(Rafraichissement.identifiant)) {
+            await Rafraichissement.executer()
         }
     }
 }
@@ -63,6 +67,9 @@ final class DevoirsStore {
                 horsLigne = false
             }
             WidgetCenter.shared.reloadAllTimelines()
+            await Notifs.signalerNouveaux(r.devoirs)
+            await Notifs.planifierVeille(r.devoirs)
+            PontMontre.shared.envoyer()
         } catch {
             horsLigne = true
         }

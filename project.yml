@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.rayanslm
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
 
 settings:
@@ -49,6 +50,8 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         NSSupportsLiveActivities: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.rayanslm.devoirs.refresh]
         NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes devoirs analysés.
         NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
@@ -61,6 +64,7 @@ targets:
     dependencies:
       - target: DevoirsWidget
         embed: true
+      - target: DevoirsWatch
 
   DevoirsWidget:
     type: app-extension
@@ -83,5 +87,32 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rayanslm.devoirs.widget
         TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
+
+  DevoirsWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - path: Shared
+        excludes:
+          - SessionTravail.swift
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Devoirs
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.rayanslm.devoirs
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rayanslm.devoirs.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: "NO"
         SKIP_INSTALL: "YES"

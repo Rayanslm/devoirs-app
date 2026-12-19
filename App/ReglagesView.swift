@@ -6,6 +6,8 @@ struct ReglagesView: View {
     @AppStorage("serverURL") private var serveur = ""
     @AppStorage("remindersList") private var liste = "Devoirs"
     @AppStorage("autoSyncReminders") private var autoSync = true
+    @AppStorage("notifNouveaux") private var notifNouveaux = true
+    @AppStorage("notifVeille") private var notifVeille = true
 
     var body: some View {
         NavigationStack {
@@ -25,6 +27,16 @@ struct ReglagesView: View {
                     Text("Rappels")
                 } footer: {
                     Text("Chaque devoir devient un rappel avec le temps estimé, la date de rendu et le lien vers le brouillon. Un devoir marqué fait dans PRONOTE est coché automatiquement.")
+                }
+
+                Section {
+                    Toggle("Nouveau devoir", isOn: $notifNouveaux)
+                    Toggle("La veille à 18 h", isOn: $notifVeille)
+                        .onChange(of: notifVeille) { Task { await Notifs.planifierVeille(store.devoirs) } }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("Une notification quand un nouveau devoir est analysé, avec « Brouillon prêt » ou « À faire toi-même » et le temps estimé. L'app vérifie en arrière-plan quand l'iPhone est sur le Wi-Fi de la maison.")
                 }
 
                 Section {

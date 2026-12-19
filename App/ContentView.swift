@@ -54,9 +54,13 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottom) { Bandeau() }
-        .task { await store.actualiser(synchroniserRappels: autoSync) }
+        .task {
+            await Notifs.demanderAutorisation()
+            await store.actualiser(synchroniserRappels: autoSync)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.actualiser(synchroniserRappels: autoSync) } }
+            if phase == .background { Rafraichissement.programmer() }
         }
     }
 }

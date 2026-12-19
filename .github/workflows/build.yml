@@ -35,7 +35,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Devoirs.xcodeproj -target Devoirs -configuration Release \
-            -sdk iphoneos SYMROOT="$PWD/build" \
+            SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
           test -d build/Release-iphoneos/Devoirs.app
@@ -51,7 +51,12 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/Devoirs.app Payload/
-          ls Payload/Devoirs.app/PlugIns || true
+          # app Apple Watch : XcodeGen l'intègre normalement ; sinon on la copie à la main
+          if [ ! -d Payload/Devoirs.app/Watch/DevoirsWatch.app ] && [ -d build/Release-watchos/DevoirsWatch.app ]; then
+            mkdir -p Payload/Devoirs.app/Watch
+            cp -R build/Release-watchos/DevoirsWatch.app Payload/Devoirs.app/Watch/
+          fi
+          ls Payload/Devoirs.app/PlugIns Payload/Devoirs.app/Watch || true
           zip -qry Devoirs.ipa Payload
           ls -lh Devoirs.ipa
 
