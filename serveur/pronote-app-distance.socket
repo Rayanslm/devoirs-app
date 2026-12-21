@@ -1,0 +1,10 @@
+[Unit]
+Description=Entrée « distance » de l'app iPhone (locale au mini-PC, reliée à Tailscale Funnel)
+
+[Socket]
+ListenStream=127.0.0.1:8793
+FileDescriptorName=distance
+Service=pronote-app-passerelle.service
+
+[Install]
+WantedBy=sockets.target

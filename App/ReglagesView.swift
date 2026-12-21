@@ -9,7 +9,10 @@ struct ReglagesView: View {
     @AppStorage("notifNouveaux") private var notifNouveaux = true
     @AppStorage("notifVeille") private var notifVeille = true
     @Environment(PronoteStore.self) private var pronote
-    @State private var code = CodeAcces.valeur
+    @State private var code = ""
+    @State private var autorise = Liaison.autorise
+    @State private var enCours = false
+    @State private var erreur: String?
 
     var body: some View {
         NavigationStack {
@@ -38,7 +41,7 @@ struct ReglagesView: View {
                 } header: {
                     Text("Notifications")
                 } footer: {
-                    Text("Une notification quand un nouveau devoir est analysé, avec « Brouillon prêt » ou « À faire toi-même » et le temps estimé. L'app vérifie en arrière-plan quand l'iPhone est sur le Wi-Fi de la maison.")
+                    Text("Une notification quand un nouveau devoir est analysé, avec « Brouillon prêt » ou « À faire toi-même » et le temps estimé. L'app vérifie en arrière-plan, quand iOS le permet.")
                 }
 
                 Section {
@@ -46,15 +49,13 @@ struct ReglagesView: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Code d'accès", text: $code)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .onSubmit(enregistrerCode)
                 } header: {
-                    Text("Mini-PC")
+                    Text("Adresse du mini-PC à la maison")
                 } footer: {
-                    Text("Le code d'accès protège tes notes et tes cours ; il reste dans le trousseau de l'iPhone. Laisse l'adresse vide pour utiliser l'adresse de la maison. Les devoirs se mettent à jour quand l'iPhone est sur le Wi-Fi de la maison ; ailleurs, la dernière version est gardée.")
+                    Text("Laisse vide pour utiliser l'adresse habituelle. Les widgets se mettent à jour sur le Wi-Fi de la maison.")
                 }
+
+                acces
 
                 Section("À propos") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
@@ -66,18 +67,58 @@ struct ReglagesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("OK", systemImage: "checkmark") {
-                        enregistrerCode()
-                        dismiss()
-                    }
+                    Button("OK", systemImage: "checkmark") { dismiss() }
                 }
             }
         }
     }
 
-    private func enregistrerCode() {
-        guard code != CodeAcces.valeur else { return }
-        CodeAcces.valeur = code
-        Task { await pronote.actualiser() }
+    private var acces: some View {
+        Section {
+            if autorise {
+                Label("Cet iPhone est autorisé", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
+                LabeledContent("À distance", value: Liaison.aDistance ? "Actif" : "Pas encore ouvert")
+                Button("Retirer l'accès de cet iPhone", role: .destructive) {
+                    pronote.oublier()
+                    autorise = false
+                }
+            } else {
+                SecureField("Code du mini-PC", text: $code)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .onSubmit(autoriser)
+                Button("Autoriser cet iPhone", systemImage: "key.fill", action: autoriser)
+                    .disabled(code.isEmpty || enCours)
+                if let erreur {
+                    Text(erreur).font(.footnote).foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Accès sécurisé")
+        } footer: {
+            Text(autorise
+                ? "Notes, cours, devoirs et questions à Claude sont chiffrés entre cet iPhone et le mini-PC. La clé reste dans la puce sécurisée de l'iPhone."
+                : "À faire une seule fois, sur le Wi-Fi de la maison. Le code ne sert qu'une fois et n'est pas gardé.")
+        }
+    }
+
+    private func autoriser() {
+        guard !code.isEmpty, !enCours else { return }
+        enCours = true
+        erreur = nil
+        Task {
+            defer { enCours = false }
+            do {
+                try await Liaison.autoriser(code: code)
+                code = ""
+                autorise = true
+                await pronote.actualiser()
+                await store.actualiser(synchroniserRappels: false)
+            } catch Liaison.Erreur.codeRefuse {
+                erreur = "Code refusé. Demande le code actuel au mini-PC, puis réessaie."
+            } catch {
+                erreur = "Mini-PC injoignable. Vérifie que tu es sur le Wi-Fi de la maison."
+            }
+        }
     }
 }

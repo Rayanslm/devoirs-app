@@ -1,0 +1,28 @@
+#!/bin/sh
+# Gère l'accès de l'app iPhone au mini-PC. À lancer avec sudo.
+set -eu
+PASSERELLE="python3 -I /opt/pronote-app/passerelle.py"
+case "${1:-}" in
+code)
+    cat /var/lib/pronote-passerelle/code ;;
+appareils)
+    runuser -u pronote-app -- $PASSERELLE appareils ;;
+revoquer)
+    runuser -u pronote-app -- $PASSERELLE revoquer "${2:?nom de l\'appareil}"
+    systemctl restart pronote-app-passerelle ;;
+ouvrir)
+    nom=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+    [ -n "$nom" ] || { echo "Tailscale n'est pas connecté : lance d'abord sudo tailscale login"; exit 1; }
+    tailscale funnel --bg --https=443 http://127.0.0.1:8793
+    echo "PASSERELLE_DISTANCE=https://$nom" > /etc/pronote-app/passerelle.env
+    systemctl restart pronote-app-passerelle
+    echo "Accès à distance ouvert." ;;
+couper)
+    tailscale funnel --https=443 off || true
+    : > /etc/pronote-app/passerelle.env
+    systemctl restart pronote-app-passerelle
+    echo "Accès à distance coupé." ;;
+*)
+    echo "usage : sudo mon-pronote code | appareils | revoquer NOM | ouvrir | couper"
+    exit 2 ;;
+esac

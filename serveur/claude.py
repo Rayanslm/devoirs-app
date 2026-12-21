@@ -1,29 +1,21 @@
 #!/usr/bin/env python3
-"""Répond aux questions posées dans l'app iPhone, avec Claude Code (réseau local, code d'accès obligatoire).
+"""Répond aux questions posées dans l'app iPhone, avec Claude Code. Joignable seulement par la passerelle (prise locale).
 
 Claude est lancé sans aucun outil, ni fichier, ni web, ni serveur MCP : il ne fait que répondre au texte reçu.
 """
-import hmac
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import threading
-import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
-ADRESSE = os.environ.get("PRONOTE_APP_ADRESSE", "192.168.10.100")
-PORT = int(os.environ.get("PRONOTE_APP_PORT", "8792"))
 TAILLE_MAX = 200_000
 DELAI = 300
 MODELE = "claude-opus-5-6"
 # Niveau choisi dans l'app → effort de réflexion de Claude
 NIVEAUX = {"rapide": "low", "equilibre": "medium", "approfondi": "high", "maximum": "max"}
-with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "code"), encoding="ascii") as f:
-    CODE = f.read().strip()
-if len(CODE) < 16:
-    raise SystemExit("code d'accès absent ou trop court")
 
 CONSIGNES = """Tu aides un élève de lycée professionnel (bac pro) dans son app de cours. Tutoie-le.
 - Réponds en français simple, en quelques phrases courtes, en Markdown léger (gras, listes ; pas de titres).
@@ -76,45 +68,42 @@ def demander(prompt, effort):
     return res["result"].strip()
 
 
-class Requete(BaseHTTPRequestHandler):
-    timeout = 20
+def repondre(question):
+    if len(question) > TAILLE_MAX:
+        return 413, {}
+    try:
+        prompt, effort = preparer(question)
+    except Invalide:
+        return 400, {}
+    if not OCCUPE.acquire(blocking=False):
+        return 429, {}
+    try:
+        return 200, {"reponse": demander(prompt, effort)}
+    except subprocess.TimeoutExpired:
+        return 504, {}
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(f"erreur : {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+        return 502, {}
+    finally:
+        OCCUPE.release()
 
-    def repondre(self, statut, objet):
-        corps = json.dumps(objet, ensure_ascii=False).encode()
-        self.send_response(statut)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(corps)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(corps)
 
-    def do_POST(self):
-        recu = self.headers.get("Authorization", "").encode("utf-8", "replace")
-        if not hmac.compare_digest(recu, f"Bearer {CODE}".encode()):
-            time.sleep(1)
-            return self.repondre(401, {})
-        if self.path != "/api/claude":
-            return self.repondre(404, {})
-        longueur = self.headers.get("Content-Length", "")
-        if not longueur.isdigit() or int(longueur) > TAILLE_MAX:
-            return self.repondre(413, {})
+def servir(connexion):
+    with connexion:
         try:
-            prompt, effort = preparer(self.rfile.read(int(longueur)))
-        except Invalide:
-            return self.repondre(400, {})
-        if not OCCUPE.acquire(blocking=False):
-            return self.repondre(429, {})
-        try:
-            self.repondre(200, {"reponse": demander(prompt, effort)})
-        except subprocess.TimeoutExpired:
-            self.repondre(504, {})
-        except (RuntimeError, ValueError, OSError) as exc:
-            print(f"erreur : {type(exc).__name__}: {str(exc)[:200]}", flush=True)
-            self.repondre(502, {})
-        finally:
-            OCCUPE.release()
+            connexion.settimeout(20)
+            recu = b""
+            while len(recu) <= TAILLE_MAX and (morceau := connexion.recv(65536)):
+                recu += morceau
+            statut, objet = repondre(recu)
+            connexion.sendall(f"{statut}\n".encode() + json.dumps(objet, ensure_ascii=False).encode())
+        except OSError as exc:
+            print(f"connexion interrompue : {type(exc).__name__}", flush=True)
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer((ADRESSE, PORT), Requete).serve_forever()
+    if os.environ.get("LISTEN_PID") != str(os.getpid()):
+        raise SystemExit("à lancer par systemd (pronote-app-claude.socket)")
+    prise = socket.socket(fileno=3)
+    while True:
+        threading.Thread(target=servir, args=(prise.accept()[0],), daemon=True).start()

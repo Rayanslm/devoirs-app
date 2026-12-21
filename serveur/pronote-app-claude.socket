@@ -1,0 +1,11 @@
+[Unit]
+Description=Prise locale de Claude pour l'app iPhone (réservée à la passerelle)
+
+[Socket]
+ListenStream=/run/pronote-app-claude.sock
+SocketUser=pronote-app
+SocketGroup=pronote-app
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

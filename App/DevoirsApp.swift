@@ -64,7 +64,7 @@ final class DevoirsStore {
     var texteMiseAJour: String {
         guard let misAJour, let date = ISO8601DateFormatter.local.date(from: misAJour) else { return "Pas encore synchronisé" }
         let rel = date.formatted(.relative(presentation: .named).locale(Locale(identifier: "fr_FR")))
-        return horsLigne ? "Hors de la maison · données \(rel)" : "Mis à jour \(rel)"
+        return horsLigne ? "Hors ligne · données \(rel)" : "Mis à jour \(rel)"
     }
 
     func actualiser(synchroniserRappels: Bool) async {
@@ -72,7 +72,7 @@ final class DevoirsStore {
         chargement = true
         defer { chargement = false }
         do {
-            let r = try await DevoirsAPI.telecharger()
+            let r = try await Liaison.devoirs()
             let recus = Suivi.appliquer(r.devoirs)
             withAnimation(.snappy) {
                 devoirs = recus

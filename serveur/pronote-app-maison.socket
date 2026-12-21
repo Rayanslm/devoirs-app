@@ -1,0 +1,11 @@
+[Unit]
+Description=Entrée « maison » de l'app iPhone (réseau local)
+
+[Socket]
+ListenStream=192.168.10.100:8791
+FreeBind=true
+FileDescriptorName=maison
+Service=pronote-app-passerelle.service
+
+[Install]
+WantedBy=sockets.target

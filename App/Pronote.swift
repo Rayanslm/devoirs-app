@@ -1,9 +1,8 @@
 import Foundation
 import Observation
-import Security
 import SwiftUI
 
-/// Réponse de http://<minipc>:8791/api/pronote.json (générée par serveur/export.py).
+/// Notes, cours et absences (fichier généré par serveur/export.py).
 struct PronoteReponse: Codable {
     let version: Int
     let misAJour: String
@@ -112,39 +111,10 @@ extension Format {
     }
 }
 
-/// Code d'accès du mini-PC, gardé dans le trousseau.
-enum CodeAcces {
-    private static let requete: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.rayanslm.devoirs.code",
-        kSecAttrAccount as String: "minipc",
-    ]
-
-    static var valeur: String {
-        get {
-            var r = requete
-            r[kSecReturnData as String] = true
-            var resultat: CFTypeRef?
-            guard SecItemCopyMatching(r as CFDictionary, &resultat) == errSecSuccess,
-                  let data = resultat as? Data else { return "" }
-            return String(decoding: data, as: UTF8.self)
-        }
-        set {
-            SecItemDelete(requete as CFDictionary)
-            let code = newValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            guard !code.isEmpty else { return }
-            var r = requete
-            r[kSecValueData as String] = Data(code.utf8)
-            r[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(r as CFDictionary, nil)
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class PronoteStore {
-    enum Etat { case ok, sansCode, codeRefuse, horsLigne }
+    enum Etat { case ok, nonAutorise, refuse, horsLigne }
 
     var donnees: PronoteReponse?
     var etat = Etat.ok
@@ -158,33 +128,36 @@ final class PronoteStore {
         if let data = try? Data(contentsOf: Self.fichier) {
             donnees = try? JSONDecoder().decode(PronoteReponse.self, from: data)
         }
-        if CodeAcces.valeur.isEmpty { etat = .sansCode }
+        if !Liaison.autorise { etat = .nonAutorise }
     }
 
     func actualiser() async {
         guard !chargement else { return }
-        let code = CodeAcces.valeur
-        guard !code.isEmpty else { etat = .sansCode; return }
+        guard Liaison.autorise else { etat = .nonAutorise; return }
         chargement = true
         defer { chargement = false }
-        guard var adresse = URLComponents(string: DevoirsAPI.serveur) else { etat = .horsLigne; return }
-        adresse.port = 8791
-        adresse.path = "/api/pronote.json"
-        guard let url = adresse.url else { etat = .horsLigne; return }
-        var requete = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        requete.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
         do {
-            let (data, reponse) = try await URLSession.shared.data(for: requete)
-            let statut = (reponse as? HTTPURLResponse)?.statusCode
-            if statut == 401 { etat = .codeRefuse; return }
+            let (statut, data) = try await Liaison.demander("pronote")
             guard statut == 200 else { etat = .horsLigne; return }
             let recu = try JSONDecoder().decode(PronoteReponse.self, from: data)
             try? data.write(to: Self.fichier, options: [.atomic, .completeFileProtection])
             withAnimation(.snappy) { donnees = recu }
             etat = .ok
+        } catch Liaison.Erreur.nonAutorise {
+            etat = .nonAutorise
+        } catch Liaison.Erreur.refuse {
+            etat = .refuse
         } catch {
             etat = .horsLigne
         }
+    }
+
+    /// Efface l'autorisation et les notes gardées sur l'iPhone.
+    func oublier() {
+        Liaison.oublier()
+        try? FileManager.default.removeItem(at: Self.fichier)
+        donnees = nil
+        etat = .nonAutorise
     }
 
     // MARK: Lecture

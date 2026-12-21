@@ -157,7 +157,7 @@ def main():
             res[champ] = ancien.get(champ, vide) if meme_periode or champ == "cours" else vide
             print(f"{champ} : erreur {type(exc).__name__}: {str(exc)[:150]}", file=sys.stderr)
     tmp = OUT + ".tmp"
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False)
     os.replace(tmp, OUT)
     print(f"export : {len(res['notes'])} notes, {len(res['cours'])} cours, {erreurs} erreur(s)")

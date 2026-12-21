@@ -76,7 +76,7 @@ final class ClaudeStore {
         } catch let erreur as ErreurClaude {
             erreurs[cle] = erreur.message
         } catch {
-            erreurs[cle] = "Mini-PC injoignable. Claude répond seulement sur le Wi-Fi de la maison."
+            erreurs[cle] = "Mini-PC injoignable. Vérifie ta connexion, puis réessaie."
         }
     }
 
@@ -89,27 +89,22 @@ final class ClaudeStore {
     private struct ErreurClaude: Error { let message: String }
 
     private func appeler(_ messages: [MessageClaude], contexte: String) async throws -> String {
-        let code = CodeAcces.valeur
-        guard !code.isEmpty else { throw ErreurClaude(message: "Ajoute le code d'accès du mini-PC dans Réglages.") }
-        guard var adresse = URLComponents(string: DevoirsAPI.serveur) else { throw URLError(.badURL) }
-        adresse.port = 8792
-        adresse.path = "/api/claude"
-        guard let url = adresse.url else { throw URLError(.badURL) }
-        var requete = URLRequest(url: url, timeoutInterval: 310)
-        requete.httpMethod = "POST"
-        requete.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
-        requete.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        requete.httpBody = try JSONSerialization.data(withJSONObject: [
+        let question = try JSONSerialization.data(withJSONObject: [
             "contexte": contexte,
             "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.approfondi.rawValue,
             "messages": messages.suffix(20).map { ["role": $0.auteur.rawValue, "texte": $0.texte] },
         ])
-        let (data, reponse) = try await URLSession.shared.data(for: requete)
-        switch (reponse as? HTTPURLResponse)?.statusCode {
+        let statut: Int, data: Data
+        do {
+            (statut, data) = try await Liaison.demander("claude", corps: question, delai: 310)
+        } catch Liaison.Erreur.nonAutorise {
+            throw ErreurClaude(message: "Autorise d'abord cet iPhone dans Réglages.")
+        } catch Liaison.Erreur.refuse {
+            throw ErreurClaude(message: "Cet iPhone n'est plus autorisé. Autorise-le à nouveau dans Réglages.")
+        }
+        switch statut {
         case 200:
             return try JSONDecoder().decode([String: String].self, from: data)["reponse"] ?? ""
-        case 401:
-            throw ErreurClaude(message: "Code d'accès refusé. Vérifie-le dans Réglages.")
         case 413:
             throw ErreurClaude(message: "La conversation est trop longue. Commence-en une nouvelle.")
         case 429:

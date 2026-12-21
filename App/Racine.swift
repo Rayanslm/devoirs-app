@@ -142,12 +142,12 @@ struct EtatPronote: View {
 
     var body: some View {
         switch pronote.etat {
-        case .sansCode:
-            message("Ajoute le code d'accès", "key.fill", "Saisis le code du mini-PC dans Réglages pour voir tes notes et tes cours.")
-        case .codeRefuse:
-            message("Code d'accès refusé", "lock.fill", "Vérifie le code du mini-PC dans Réglages.")
+        case .nonAutorise:
+            message("Autorise cet iPhone", "key.fill", "Sur le Wi-Fi de la maison, saisis le code du mini-PC dans Réglages pour voir tes notes et tes cours.")
+        case .refuse:
+            message("iPhone non autorisé", "lock.fill", "Cet iPhone a été retiré du mini-PC. Autorise-le à nouveau dans Réglages.")
         case .horsLigne where pronote.donnees == nil:
-            message("Mini-PC injoignable", "wifi.slash", "Connecte-toi au Wi-Fi de la maison, puis tire vers le bas pour actualiser.")
+            message("Mini-PC injoignable", "wifi.slash", "Vérifie ta connexion, puis tire vers le bas pour actualiser.")
         case .horsLigne:
             Label("Dernière version connue", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
         case .ok:

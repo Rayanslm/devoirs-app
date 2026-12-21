@@ -82,7 +82,7 @@ enum Notifs {
     }
 }
 
-/// Vérification en arrière-plan (quand iOS le décide, et seulement sur le Wi-Fi de la maison).
+/// Vérification en arrière-plan, quand iOS le décide.
 enum Rafraichissement {
     static let identifiant = "com.rayanslm.devoirs.refresh"
 
@@ -94,7 +94,7 @@ enum Rafraichissement {
 
     static func executer() async {
         programmer()
-        guard let r = try? await DevoirsAPI.telecharger() else { return }
+        guard let r = try? await Liaison.devoirs() else { return }
         let devoirs = Suivi.appliquer(r.devoirs)
         await Notifs.signalerNouveaux(devoirs)
         await Notifs.planifierVeille(devoirs)

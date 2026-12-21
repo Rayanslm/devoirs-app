@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lecture des devoirs depuis le mini-PC, avec une copie locale pour l'usage hors de la maison.
+/// Lecture des devoirs sur le réseau de la maison (widgets, montre), et copie locale.
 enum DevoirsAPI {
     static let serveurParDefaut = "http://192.168.10.100:8790"
 
@@ -19,6 +19,10 @@ enum DevoirsAPI {
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         let (data, reponse) = try await URLSession.shared.data(for: requete)
         guard (reponse as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try enregistrer(data)
+    }
+
+    static func enregistrer(_ data: Data) throws -> DevoirsResponse {
         let decode = try JSONDecoder().decode(DevoirsResponse.self, from: data)
         try? data.write(to: fichierCache, options: .atomic)
         return decode

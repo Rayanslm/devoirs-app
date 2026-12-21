@@ -1,18 +1,33 @@
 [Unit]
-Description=Claude dans l'app iPhone (réseau local, code d'accès obligatoire)
+Description=Claude dans l'app iPhone (joignable seulement par la passerelle)
+Requires=pronote-app-claude.socket
+After=pronote-app-claude.socket network-online.target
 Wants=network-online.target
-After=network-online.target
 
 [Service]
 User=1002
-LoadCredential=code:/etc/pronote-app/code
-ExecStart=/usr/bin/python3 /opt/pronote-app/claude.py
+ExecStart=/usr/bin/python3 -I /opt/pronote-app/claude.py
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
+CapabilityBoundingSet=
 PrivateTmp=true
-ProtectSystem=full
-InaccessiblePaths=/opt/pronote-mcp /etc/pronote-mcp
+PrivateDevices=true
+ProtectSystem=strict
+# Du dossier personnel, Claude ne voit que son programme et sa connexion
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/rayans$/.local/bin /home/rayans$/.local/share/claude
+BindPaths=/home/rayans$/.claude /home/rayans$/.claude.json
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+InaccessiblePaths=/opt/pronote-mcp /etc/pronote-mcp -/run/docker.sock -/run/containerd -/run/tailscale
+InaccessiblePaths=-/home/rayans$/.claude/projects
+MemoryMax=2G
+TasksMax=200
 
 [Install]
 WantedBy=multi-user.target

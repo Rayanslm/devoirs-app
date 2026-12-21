@@ -1,0 +1,66 @@
+[Unit]
+Description=Passerelle chiffrée de l'app iPhone (appareils autorisés seulement)
+Requires=pronote-app-maison.socket pronote-app-distance.socket
+After=pronote-app-maison.socket pronote-app-distance.socket
+
+[Service]
+User=pronote-app
+Group=pronote-app
+SupplementaryGroups=pronote-mcp devoirs-ia
+EnvironmentFile=-/etc/pronote-app/passerelle.env
+ExecStart=/usr/bin/python3 -I /opt/pronote-app/passerelle.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Aucun réseau : seules les prises ouvertes par systemd arrivent jusqu'au service
+PrivateNetwork=true
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.10.0/24
+RestrictAddressFamilies=AF_UNIX
+
+# Il ne voit que son dossier, les deux fichiers à servir et la prise de Claude
+ProtectSystem=strict
+ProtectHome=true
+TemporaryFileSystem=/var:ro /opt:ro /run:ro /srv:ro /mnt:ro /media:ro
+BindReadOnlyPaths=/opt/pronote-app/passerelle.py /var/lib/pronote-app
+BindReadOnlyPaths=/var/lib/devoirs-ia/www/api:/run/pronote-passerelle-devoirs
+BindPaths=/run/pronote-app-claude.sock
+StateDirectory=pronote-passerelle
+StateDirectoryMode=0700
+InaccessiblePaths=-/etc/pronote-mcp -/etc/shadow -/etc/ssh -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+PrivateUsers=true
+ProtectProc=invisible
+ProcSubset=pid
+
+# Aucun privilège, et des limites pour protéger le mini-PC
+NoNewPrivileges=true
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @clock @reboot @swap @module @raw-io @obsolete @cpu-emulation
+SystemCallErrorNumber=EPERM
+MemoryDenyWriteExecute=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=48
+CPUQuota=60%
+LimitNOFILE=256
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
