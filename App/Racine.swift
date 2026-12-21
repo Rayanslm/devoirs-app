@@ -107,7 +107,7 @@ extension View {
 
     /// Fond opaque du contenu : le verre est réservé à la navigation et aux commandes.
     func carte() -> some View {
-        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
+        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24, style: .continuous))
     }
 }
 
@@ -119,7 +119,7 @@ struct Rubrique<Contenu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(titre).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text(titre).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let voirTout {
                     Button("Tout voir", action: voirTout).font(.subheadline.weight(.semibold))

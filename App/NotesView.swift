@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NotesView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Environment(\.dynamicTypeSize) private var taille
 
     var body: some View {
         NavigationStack {
@@ -14,8 +15,12 @@ struct NotesView: View {
                             ContentUnavailableView("Aucune note", systemImage: "chart.bar",
                                                    description: Text("Tes notes apparaîtront ici dès leur publication."))
                         } else {
-                            generale(d)
-                            Rubrique(titre: "Matières") { matieres(d.moyennes.matieres) }
+                            Cadran(moyenne: d.moyennes.generale, classe: d.moyennes.generaleClasse)
+                            LazyVGrid(columns: colonnes, spacing: 12) {
+                                ForEach(d.moyennes.matieres) { m in
+                                    NavigationLink(value: m) { TuileMatiere(matiere: m) }.buttonStyle(.plain)
+                                }
+                            }
                             if !d.notes.isEmpty {
                                 Rubrique(titre: "Dernières notes") {
                                     ListeNotes(notes: Array(d.notes.prefix(10)), titreMatiere: true)
@@ -27,95 +32,82 @@ struct NotesView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Fond(gauche: Matiere.couleur("FRANCAIS"), droite: Matiere.couleur("ANGLAIS LV1")))
             .navigationTitle("Notes")
+            .navigationSubtitle(pronote.donnees?.periode ?? "")
             .navigationDestination(for: MoyenneMatiere.self) { MatiereView(matiere: $0) }
             .avecReglages()
             .refreshable { await pronote.actualiser() }
         }
     }
 
-    private func generale(_ d: PronoteReponse) -> some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(Format.moyenne(d.moyennes.generale)).font(.system(size: 52, weight: .bold))
-                    Text("/20").font(.title3).foregroundStyle(.secondary)
-                }
-                Text("Moyenne générale · \(d.periode)").font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Format.moyenne(d.moyennes.generaleClasse)).font(.title3.weight(.semibold))
-                Text("Classe").font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func matieres(_ liste: [MoyenneMatiere]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(spacing: 0) {
-                ForEach(liste) { m in
-                    NavigationLink(value: m) { LigneMatiere(matiere: m) }.buttonStyle(.plain)
-                    if m != liste.last { Divider() }
-                }
-            }
-            .padding(.horizontal, 16)
-            .carte()
-            Text("Le trait vertical indique la moyenne de la classe.").font(.footnote).foregroundStyle(.secondary)
-        }
+    private var colonnes: [GridItem] {
+        taille.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())]
     }
 }
 
-struct LigneMatiere: View {
+/// Moyenne générale en demi-cercle ; le repère marque la moyenne de la classe.
+struct Cadran: View {
+    let moyenne: Double?
+    let classe: Double?
+    private let diametre: CGFloat = 230
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            arc(1).stroke(Color(.tertiarySystemFill), style: trait).rotationEffect(.degrees(180))
+            arc(part(moyenne)).stroke(Color.blue, style: trait).rotationEffect(.degrees(180))
+        }
+        .frame(width: diametre, height: diametre)
+        .overlay {
+            if classe != nil {
+                Capsule().fill(Color.primary)
+                    .frame(width: 3, height: 28)
+                    .offset(y: -diametre / 2)
+                    .rotationEffect(.degrees(180 * part(classe) - 90))
+            }
+        }
+        .frame(height: diametre / 2 + 12, alignment: .top)
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                Text(Format.moyenne(moyenne))
+                    .font(.system(size: 54, weight: .heavy))
+                    .contentTransition(.numericText())
+                Text("Classe \(Format.moyenne(classe))").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 26)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 30, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Moyenne générale")
+        .accessibilityValue("\(Format.moyenne(moyenne)) sur 20, classe \(Format.moyenne(classe))")
+    }
+
+    private var trait: StrokeStyle { StrokeStyle(lineWidth: 16, lineCap: .round) }
+
+    private func arc(_ part: Double) -> some Shape { Circle().trim(from: 0, to: part / 2) }
+
+    private func part(_ v: Double?) -> Double { min(max((v ?? 0) / 20, 0), 1) }
+}
+
+struct TuileMatiere: View {
     let matiere: MoyenneMatiere
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(matiere.nom).font(.body.weight(.semibold))
-                Spacer()
-                Text(matiere.moyenne.map(Format.note) ?? "–").font(.body.bold().monospacedDigit())
-            }
-            Jauge(valeur: matiere.moyenne, repere: matiere.classe, sur: matiere.sur)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(matiere.nom).font(.headline).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Text(matiere.moyenne.map(Format.note) ?? "–").font(.largeTitle.weight(.heavy))
+            Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.subheadline)
         }
-        .padding(.vertical, 13)
-        .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(matiere.nom)
-        .accessibilityValue("Moyenne \(matiere.moyenne.map(Format.note) ?? "absente"), classe \(matiere.classe.map(Format.note) ?? "inconnue")")
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// Moyenne sur le barème, avec la moyenne de la classe en repère.
-struct Jauge: View {
-    let valeur: Double?
-    let repere: Double?
-    let sur: Double
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color(.tertiarySystemFill)).frame(height: 6)
-                Capsule().fill(Color.blue).frame(width: g.size.width * part(valeur), height: 6)
-                if repere != nil {
-                    Rectangle().fill(Color.primary)
-                        .frame(width: 2, height: 14)
-                        .padding(.horizontal, 2)
-                        .background(Color(.secondarySystemGroupedBackground))
-                        .offset(x: g.size.width * part(repere) - 3)
-                }
-            }
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: 14)
-    }
-
-    private func part(_ v: Double?) -> Double {
-        guard let v, sur > 0 else { return 0 }
-        return min(max(v / sur, 0), 1)
+        .foregroundStyle(.white)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+        .background(alignment: .topTrailing) { Filigrane(code: matiere.code, taille: 76).offset(x: 14, y: -8) }
+        .background(Matiere.couleur(matiere.code))
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -153,6 +145,7 @@ struct LigneNote: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            if titreMatiere { TuileIcone(code: note.code, taille: 40) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(titre).font(.body.weight(.semibold)).lineLimit(2)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -194,57 +187,88 @@ struct MatiereView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(Format.moyenne(matiere.moyenne)).font(.largeTitle.bold())
-                    Text("/\(Format.note(matiere.sur))").font(.title3).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("Classe \(Format.moyenne(matiere.classe))").font(.subheadline).foregroundStyle(.secondary)
+                EnTeteCouleur(code: matiere.code) {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(matiere.nom).font(.largeTitle.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                            Text("\(notes.count) note\(notes.count > 1 ? "s" : "")").font(.subheadline)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(matiere.moyenne.map(Format.note) ?? "–").font(.system(size: 50, weight: .heavy))
+                            Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.subheadline)
+                        }
+                    }
+                    if tracees.count > 1 { evolution }
                 }
-                if tracees.count > 1 { evolution }
-                Rubrique(titre: "Notes") {
+                Rubrique(titre: "Toutes les notes") {
                     if notes.isEmpty {
                         Text("Aucune note pour cette période.").foregroundStyle(.secondary)
                     } else {
                         ListeNotes(notes: notes, titreMatiere: false)
                     }
                 }
+                .padding(.horizontal, 20)
             }
-            .padding(20)
+            .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(matiere.nom)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+
+    /// Bas de l'axe : le multiple de 5 sous la plus petite valeur.
+    private var plancher: Double {
+        let valeurs = tracees.compactMap(\.surVingt) + [classeSurVingt].compactMap { $0 }
+        return max(((valeurs.min() ?? 0) / 5).rounded(.down) * 5, 0)
+    }
+
+    private var classeSurVingt: Double? {
+        guard let classe = matiere.classe, matiere.sur > 0 else { return nil }
+        return classe / matiere.sur * 20
     }
 
     private var evolution: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             if let n = choisie, let v = n.surVingt {
                 Text("\(Format.jourMois(n.jour)) : \(Format.note(v))/20").font(.subheadline.weight(.semibold))
             }
             Chart {
-                if let classe = matiere.classe, matiere.sur > 0 {
-                    RuleMark(y: .value("Classe", classe / matiere.sur * 20))
-                        .foregroundStyle(Color.secondary)
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                if let classeSurVingt {
+                    RuleMark(y: .value("Classe", classeSurVingt))
+                        .foregroundStyle(Color.white)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
                         .annotation(position: .bottom, alignment: .trailing) {
-                            Text("Classe").font(.caption).foregroundStyle(.secondary)
+                            Text("Classe").font(.caption).foregroundStyle(.white)
                         }
                 }
                 ForEach(tracees) { n in
                     LineMark(x: .value("Date", n.jour), y: .value("Note", n.surVingt ?? 0))
-                        .foregroundStyle(Color.blue)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
+                        .foregroundStyle(Color.white)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                     PointMark(x: .value("Date", n.jour), y: .value("Note", n.surVingt ?? 0))
-                        .foregroundStyle(Color.blue)
-                        .symbolSize(n == choisie ? 130 : 60)
+                        .foregroundStyle(Color.white)
+                        .symbolSize(n == choisie ? 170 : 80)
                 }
             }
-            .chartYScale(domain: 0...20)
-            .chartYAxis { AxisMarks(position: .leading, values: [0, 10, 20]) }
+            .chartYScale(domain: plancher...20)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .stride(by: 5)) { _ in
+                    AxisGridLine().foregroundStyle(Color.white.opacity(0.25))
+                    AxisValueLabel().foregroundStyle(Color.white)
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).locale(Locale(identifier: "fr_FR")))
+                        .foregroundStyle(Color.white)
+                }
+            }
             .chartXSelection(value: $selection)
-            .frame(height: 190)
-            Text("Notes ramenées sur 20.").font(.footnote).foregroundStyle(.secondary)
+            .frame(height: 180)
+            Text("Notes ramenées sur 20").font(.footnote)
         }
-        .padding(18)
-        .carte()
     }
 }

@@ -102,6 +102,11 @@ extension Format {
         d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(francais))
     }
 
+    static func jourComplet(_ d: Date) -> String {
+        let t = d.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(francais))
+        return t.prefix(1).uppercased() + t.dropFirst()
+    }
+
     static func jourMois(_ d: Date) -> String {
         d.formatted(.dateTime.day().month(.wide).locale(francais))
     }
@@ -192,6 +197,10 @@ final class PronoteStore {
 
     func cours(le jour: Date) -> [Cours] {
         (donnees?.cours ?? []).filter { Calendar.current.isDate($0.dateDebut, inSameDayAs: jour) }
+    }
+
+    func coursActuel(_ maintenant: Date) -> Cours? {
+        (donnees?.cours ?? []).first { !$0.annule && $0.dateDebut <= maintenant && maintenant < $0.dateFin }
     }
 
     /// Cours restants aujourd'hui, sinon ceux du prochain jour de classe.

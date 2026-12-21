@@ -28,22 +28,23 @@ struct DevoirDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 entete
-                Picker("Affichage", selection: $vue) {
-                    Text("À faire").tag(Vue.aFaire)
-                    Text(devoir.prepare ? "Brouillon" : "Conseils").tag(Vue.brouillon)
+                VStack(alignment: .leading, spacing: 24) {
+                    switch vue {
+                    case .aFaire: vueAFaire
+                    case .brouillon: vueBrouillon
+                    }
                 }
-                .pickerStyle(.segmented)
-                switch vue {
-                case .aFaire: vueAFaire
-                case .brouillon: vueBrouillon
-                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(20)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(.bottom, 24)
         }
-        .background(Color(.systemBackground))
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(devoir.titre)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(removing: .title)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: "\(devoir.matiere) — \(devoir.titre)\n\n\(devoir.brouillonMarkdown ?? devoir.resume)")
@@ -61,6 +62,9 @@ struct DevoirDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(devoir.etapes, id: \.self) { EtapeLigne(texte: $0, cle: devoir.key) }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .carte()
             }
         }
         Section2(titre: "Consigne PRONOTE") {
@@ -113,18 +117,21 @@ struct DevoirDetailView: View {
     }
 
     private var entete: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(devoir.matiere, systemImage: devoir.symbole)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(devoir.couleurMatiere)
-            Text(devoir.titre)
-                .font(.title.bold())
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Etiquette(texte: Format.jour(devoir.echeance), symbole: "calendar", couleur: .secondary)
-                Etiquette(texte: devoir.dureeTexte, symbole: "clock", couleur: devoir.couleur)
-                Etiquette(texte: devoir.statut.texte, symbole: devoir.statut.symbole, couleur: devoir.statut.couleur)
+        EnTeteCouleur(code: devoir.matierePronote) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(devoir.matiere).font(.subheadline.weight(.semibold))
+                Text(devoir.titre)
+                    .font(.largeTitle.weight(.heavy))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(Format.jour(devoir.echeance)) · \(devoir.dureeTexte) · \(devoir.statut.texte)").font(.subheadline)
             }
+            Picker("Affichage", selection: $vue) {
+                Text("À faire").tag(Vue.aFaire)
+                Text(devoir.prepare ? "Brouillon" : "Conseils").tag(Vue.brouillon)
+            }
+            .pickerStyle(.segmented)
+            .environment(\.colorScheme, .dark)
         }
     }
 
@@ -156,7 +163,7 @@ struct DevoirDetailView: View {
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(.blue)
+                .tint(devoir.couleurMatiere)
             }
         }
     }
@@ -169,25 +176,9 @@ struct Section2<Contenu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(titre)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
             contenu
         }
-    }
-}
-
-struct Etiquette: View {
-    let texte: String
-    let symbole: String
-    let couleur: Color
-
-    var body: some View {
-        Label(texte, systemImage: symbole)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(couleur)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(.tertiarySystemFill), in: .capsule)
     }
 }

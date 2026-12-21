@@ -72,21 +72,7 @@ extension Devoir {
         return Int((Double(minutes) / Double(joursRestants) / 5).rounded(.up)) * 5
     }
 
-    var symbole: String {
-        switch matierePronote.uppercased() {
-        case "FRANCAIS": return "book.closed.fill"
-        case "MATHEMATIQUES", "CO INTER MATHS": return "function"
-        case "ANGLAIS LV1": return "globe.europe.africa.fill"
-        case "HIST.GEO.EN.MOR.CIV.": return "map.fill"
-        case "SC.PHYS.& PHYS.APPLI": return "flask.fill"
-        case "ECONOMIE-GESTION": return "chart.bar.fill"
-        case "ED.PHYSIQUE & SPORT.": return "figure.run"
-        case "ENS.TECHNOL.PROFESS.": return "wrench.and.screwdriver.fill"
-        case "PREVENT.-SANTE-ENV.": return "cross.case.fill"
-        case "ARTS APPL.CULT.ARTIS": return "paintpalette.fill"
-        default: return "graduationcap.fill"
-        }
-    }
+    var symbole: String { Matiere.symbole(matierePronote) }
 
     /// Tous les identifiants qui désignent ce devoir (doublons compris).
     var identifiants: [String] { [id] + (alias ?? []) }
@@ -159,19 +145,41 @@ extension Devoir {
     ]
 }
 
+/// Couleur et symbole de chaque matière. Les couleurs sont assez foncées pour porter du texte blanc.
 enum Matiere {
     static func couleur(_ code: String) -> Color {
         switch code.uppercased() {
-        case "FRANCAIS": return .indigo
-        case "MATHEMATIQUES", "CO INTER MATHS": return .cyan
-        case "ANGLAIS LV1": return .purple
-        case "HIST.GEO.EN.MOR.CIV.": return .brown
-        case "SC.PHYS.& PHYS.APPLI": return .teal
-        case "ECONOMIE-GESTION": return .mint
-        case "ED.PHYSIQUE & SPORT.": return .green
-        case "ARTS APPL.CULT.ARTIS": return .pink
-        default: return .blue
+        case "FRANCAIS", "CO INTER FRANÇAIS": return teinte(0x5B4BDB)
+        case "MATHEMATIQUES", "CO INTER MATHS": return teinte(0x0B6FB0)
+        case "ANGLAIS LV1": return teinte(0xA8327F)
+        case "SC.PHYS.& PHYS.APPLI": return teinte(0x0C7862)
+        case "HIST.GEO.EN.MOR.CIV.": return teinte(0xA84B0C)
+        case "ECONOMIE-GESTION": return teinte(0x7D5A00)
+        case "ED.PHYSIQUE & SPORT.": return teinte(0x2C7A33)
+        case "PREVENT.-SANTE-ENV.": return teinte(0xB3303C)
+        case "ARTS APPL.CULT.ARTIS": return teinte(0x8A3FB0)
+        default: return teinte(0x44546F)
         }
+    }
+
+    static func symbole(_ code: String) -> String {
+        switch code.uppercased() {
+        case "FRANCAIS", "CO INTER FRANÇAIS": return "book.closed.fill"
+        case "MATHEMATIQUES", "CO INTER MATHS": return "function"
+        case "ANGLAIS LV1": return "globe.europe.africa.fill"
+        case "HIST.GEO.EN.MOR.CIV.": return "map.fill"
+        case "SC.PHYS.& PHYS.APPLI": return "flask.fill"
+        case "ECONOMIE-GESTION": return "chart.bar.fill"
+        case "ED.PHYSIQUE & SPORT.": return "figure.run"
+        case "ENS.TECHNOL.PROFESS.": return "wrench.and.screwdriver.fill"
+        case "PREVENT.-SANTE-ENV.": return "cross.case.fill"
+        case "ARTS APPL.CULT.ARTIS": return "paintpalette.fill"
+        default: return "graduationcap.fill"
+        }
+    }
+
+    private static func teinte(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
