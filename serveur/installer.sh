@@ -15,4 +15,4 @@ systemctl enable --now pronote-app-export.timer pronote-app-web.service pronote-
 systemctl restart pronote-app-web.service pronote-app-claude.service
 ufw allow in on enp2s0 proto tcp from 192.168.10.0/24 to 192.168.10.100 port 8791 comment 'App Pronote LAN'
 ufw allow in on enp2s0 proto tcp from 192.168.10.0/24 to 192.168.10.100 port 8792 comment 'App Pronote Claude LAN'
-echo "Code d'accès à saisir dans l'app : $(cat /etc/pronote-app/code)"
+echo "Installé. Code d'accès à saisir dans l'app : sudo cat /etc/pronote-app/code"
