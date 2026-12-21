@@ -16,7 +16,10 @@ CLAUDE = os.path.expanduser("~/.local/bin/claude")
 ADRESSE = os.environ.get("PRONOTE_APP_ADRESSE", "192.168.10.100")
 PORT = int(os.environ.get("PRONOTE_APP_PORT", "8792"))
 TAILLE_MAX = 200_000
-DELAI = 120
+DELAI = 300
+MODELE = "claude-opus-5-6"
+# Niveau choisi dans l'app → effort de réflexion de Claude
+NIVEAUX = {"rapide": "low", "equilibre": "medium", "approfondi": "high", "maximum": "max"}
 with open(os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "code"), encoding="ascii") as f:
     CODE = f.read().strip()
 if len(CODE) < 16:
@@ -43,6 +46,7 @@ def preparer(corps):
     try:
         demande = json.loads(corps)
         contexte, messages = demande["contexte"], demande["messages"]
+        effort = NIVEAUX[demande.get("niveau", "approfondi")]
         if not isinstance(contexte, str) or not isinstance(messages, list) or not messages:
             raise Invalide
         lignes = []
@@ -55,14 +59,15 @@ def preparer(corps):
     except (ValueError, KeyError, TypeError) as exc:
         raise Invalide from exc
     contexte = contexte.replace("</donnees>", "")
-    return f"<donnees>\n{contexte}\n</donnees>\n\nConversation :\n" + "\n\n".join(lignes) + \
+    prompt = f"<donnees>\n{contexte}\n</donnees>\n\nConversation :\n" + "\n\n".join(lignes) + \
         "\n\nÉcris ta prochaine réponse à l'élève, sans la faire précéder de ton nom."
+    return prompt, effort
 
 
-def demander(prompt):
+def demander(prompt, effort):
     with tempfile.TemporaryDirectory() as vide:
         r = subprocess.run(
-            [CLAUDE, "-p", "--output-format", "json", "--model", "sonnet", "--tools", "", "--strict-mcp-config",
+            [CLAUDE, "-p", "--output-format", "json", "--model", MODELE, "--effort", effort, "--tools", "", "--strict-mcp-config",
              "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--system-prompt", CONSIGNES],
             input=prompt, capture_output=True, text=True, timeout=DELAI, cwd=vide)
     res = json.loads(r.stdout)
@@ -95,13 +100,13 @@ class Requete(BaseHTTPRequestHandler):
         if not longueur.isdigit() or int(longueur) > TAILLE_MAX:
             return self.repondre(413, {})
         try:
-            prompt = preparer(self.rfile.read(int(longueur)))
+            prompt, effort = preparer(self.rfile.read(int(longueur)))
         except Invalide:
             return self.repondre(400, {})
         if not OCCUPE.acquire(blocking=False):
             return self.repondre(429, {})
         try:
-            self.repondre(200, {"reponse": demander(prompt)})
+            self.repondre(200, {"reponse": demander(prompt, effort)})
         except subprocess.TimeoutExpired:
             self.repondre(504, {})
         except (RuntimeError, ValueError, OSError) as exc:

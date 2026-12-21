@@ -9,6 +9,41 @@ struct MessageClaude: Identifiable, Hashable {
     let texte: String
 }
 
+/// Temps de réflexion laissé à Claude (Opus 5.6 dans tous les cas).
+enum Intelligence: String, CaseIterable, Identifiable {
+    case rapide, equilibre, approfondi, maximum
+
+    static let cle = "intelligenceClaude"
+    var id: String { rawValue }
+
+    var nom: String {
+        switch self {
+        case .rapide: return "Rapide"
+        case .equilibre: return "Équilibré"
+        case .approfondi: return "Approfondi"
+        case .maximum: return "Maximum"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .rapide: return "Questions simples"
+        case .equilibre: return "Explications de cours"
+        case .approfondi: return "Exercices et corrections"
+        case .maximum: return "Problèmes difficiles, plus lent"
+        }
+    }
+
+    var symbole: String {
+        switch self {
+        case .rapide: return "hare.fill"
+        case .equilibre: return "scale.3d"
+        case .approfondi: return "brain"
+        case .maximum: return "brain.head.profile"
+        }
+    }
+}
+
 /// Conversations avec Claude, qui tourne sur le mini-PC (serveur/claude.py). Rien n'est gardé après la fermeture de l'app.
 @MainActor
 @Observable
@@ -60,12 +95,13 @@ final class ClaudeStore {
         adresse.port = 8792
         adresse.path = "/api/claude"
         guard let url = adresse.url else { throw URLError(.badURL) }
-        var requete = URLRequest(url: url, timeoutInterval: 130)
+        var requete = URLRequest(url: url, timeoutInterval: 310)
         requete.httpMethod = "POST"
         requete.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
         requete.setValue("application/json", forHTTPHeaderField: "Content-Type")
         requete.httpBody = try JSONSerialization.data(withJSONObject: [
             "contexte": contexte,
+            "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.approfondi.rawValue,
             "messages": messages.suffix(20).map { ["role": $0.auteur.rawValue, "texte": $0.texte] },
         ])
         let (data, reponse) = try await URLSession.shared.data(for: requete)
@@ -164,6 +200,7 @@ struct ConversationClaude: View {
     let cle: String
     let suggestions: [String]
     let contexte: () -> String
+    @AppStorage(Intelligence.cle) private var niveau = Intelligence.approfondi
     @State private var texte = ""
     @FocusState private var saisie: Bool
 
@@ -217,6 +254,7 @@ struct ConversationClaude: View {
         VStack(spacing: 10) {
             Image(systemName: "sparkles").font(.system(size: 44)).foregroundStyle(Color.claude)
             Text("Pose ta question").font(.title2.weight(.heavy))
+            Text("Claude Opus 5.6").font(.subheadline.weight(.bold)).foregroundStyle(Color.claude)
             Text("Claude t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -230,6 +268,7 @@ struct ConversationClaude: View {
         VStack(spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    choixNiveau
                     ForEach(suggestions, id: \.self) { s in
                         // « Vérifie ma réponse » attend un texte : on remplit le champ au lieu d'envoyer.
                         Button(s) { if s == "Vérifie ma réponse" { texte = s + " : "; saisie = true } else { envoyer(s) } }
@@ -263,6 +302,30 @@ struct ConversationClaude: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 8)
+    }
+
+    private var choixNiveau: some View {
+        Menu {
+            Picker("Intelligence", selection: $niveau) {
+                ForEach(Intelligence.allCases) { n in
+                    Label {
+                        Text(n.nom)
+                        Text(n.detail)
+                    } icon: {
+                        Image(systemName: n.symbole)
+                    }
+                    .tag(n)
+                }
+            }
+        } label: {
+            Label(niveau.nom, systemImage: niveau.symbole)
+                .font(.subheadline.weight(.heavy))
+                .foregroundStyle(Color.claude)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .disabled(attend)
+        .accessibilityLabel("Intelligence de Claude : \(niveau.nom)")
     }
 
     private func envoyer(_ question: String) {
