@@ -28,7 +28,7 @@ final class RemindersSync {
         var doublons = 0
     }
 
-    func synchroniser(_ devoirs: [Devoir], liste: String) async throws -> Bilan {
+    func synchroniser(_ devoirs: [Devoir], liste: String, rouvrir: String? = nil) async throws -> Bilan {
         guard try await store.requestFullAccessToReminders() else { throw SyncError.refuse }
         let calendrier = try calendrier(nomme: liste)
         let existants = await rappels(dans: calendrier)
@@ -64,6 +64,7 @@ final class RemindersSync {
                         change = true
                     }
                 } else {
+                    if devoir.key == rouvrir, rappel.isCompleted { rappel.isCompleted = false; change = true }
                     if rappel.title != devoir.titreRappel { rappel.title = devoir.titreRappel; change = true }
                     if rappel.notes != devoir.notesRappel { rappel.notes = devoir.notesRappel; change = true }
                     if rappel.priority != devoir.prioriteRappel { rappel.priority = devoir.prioriteRappel; change = true }

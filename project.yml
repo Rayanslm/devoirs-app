@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "2.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -27,7 +27,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Devoirs
+        CFBundleDisplayName: Mon Pronote
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.education
@@ -52,7 +52,7 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.rayanslm.devoirs.refresh]
-        NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes devoirs analysés.
+        NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes notes, tes cours et tes devoirs.
         NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
     settings:

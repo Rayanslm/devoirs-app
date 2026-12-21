@@ -95,8 +95,9 @@ enum Rafraichissement {
     static func executer() async {
         programmer()
         guard let r = try? await DevoirsAPI.telecharger() else { return }
-        await Notifs.signalerNouveaux(r.devoirs)
-        await Notifs.planifierVeille(r.devoirs)
+        let devoirs = Suivi.appliquer(r.devoirs)
+        await Notifs.signalerNouveaux(devoirs)
+        await Notifs.planifierVeille(devoirs)
         WidgetCenter.shared.reloadAllTimelines()
         PontMontre.shared.envoyer()
     }

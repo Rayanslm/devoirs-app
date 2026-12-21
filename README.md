@@ -26,6 +26,7 @@ rafraîchissement automatique en Wi-Fi) pour la réinstaller. Tes réglages sont
 | Élément | Rôle |
 |---|---|
 | `App/` | App SwiftUI : liste, détail avec brouillon, réglages, synchro Rappels (EventKit) |
+| `serveur/` | Export PRONOTE (notes, cours, absences) et serveur local protégé par un code d'accès |
 | `Widget/` | Widgets WidgetKit : petit, moyen, grand, écran verrouillé |
 | `Shared/` | Modèle de données et lecture de l'API du mini-PC |
 | `project.yml` | Projet Xcode généré par XcodeGen |

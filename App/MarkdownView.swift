@@ -4,15 +4,18 @@ import SwiftUI
 /// cases à cocher, citations, tableaux et encadrés 💡 ✏️ ⚠️ ✅.
 struct MarkdownView: View {
     private let blocs: [Bloc]
+    private let cle: String
 
-    init(_ texte: String) {
+    /// cle : devoir auquel rattacher les cases cochées.
+    init(_ texte: String, cle: String) {
         blocs = Bloc.analyser(texte)
+        self.cle = cle
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(blocs.indices, id: \.self) { i in
-                BlocView(bloc: blocs[i])
+                BlocView(bloc: blocs[i], cle: cle)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,6 +136,7 @@ func enLigne(_ s: String) -> AttributedString {
 
 struct BlocView: View {
     let bloc: Bloc
+    let cle: String
 
     var body: some View {
         switch bloc {
@@ -156,17 +160,18 @@ struct BlocView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(elements.indices, id: \.self) { i in
                     let e = elements[i]
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let fait = e.tache {
-                            Image(systemName: fait ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(fait ? Color.green : Color.secondary)
+                    Group {
+                        if e.tache != nil {
+                            EtapeLigne(texte: e.texte, cle: cle)
                         } else {
-                            Text(e.marque)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .frame(minWidth: 14, alignment: .trailing)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(e.marque)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                    .frame(minWidth: 14, alignment: .trailing)
+                                Text(enLigne(e.texte))
+                            }
                         }
-                        Text(enLigne(e.texte))
                     }
                     .padding(.leading, CGFloat(e.niveau) * 18)
                 }
@@ -215,5 +220,45 @@ struct Encadre {
         case 0x2705: couleur = .green      // ✅
         default: return nil
         }
+    }
+}
+
+extension Devoir {
+    /// Cases à cocher du brouillon (ou des conseils), sans répétition.
+    var etapes: [String] {
+        var vues = Set<String>()
+        return Bloc.analyser(brouillonMarkdown ?? "").flatMap { bloc -> [String] in
+            guard case .liste(let elements) = bloc else { return [] }
+            return elements.filter { $0.tache != nil }.map(\.texte)
+        }
+        .filter { vues.insert($0).inserted }
+    }
+}
+
+/// Étape à cocher ; l'état est gardé sur l'iPhone.
+struct EtapeLigne: View {
+    @Environment(DevoirsStore.self) private var store
+    let texte: String
+    let cle: String
+
+    var body: some View {
+        let cochee = store.estCochee(texte, cle)
+        Button { store.basculer(texte, cle) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: cochee ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(cochee ? Color.green : Color.secondary)
+                Text(enLigne(texte))
+                    .strikethrough(cochee)
+                    .foregroundStyle(cochee ? .secondary : .primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: cochee)
+        .accessibilityAddTraits(cochee ? .isSelected : [])
     }
 }

@@ -1,0 +1,158 @@
+import SwiftUI
+
+enum Onglet: Hashable { case accueil, notes, cours, devoirs }
+
+/// Barre d'onglets système : iOS lui donne lui-même le rendu Liquid Glass.
+struct Racine: View {
+    @Environment(DevoirsStore.self) private var store
+    @Environment(PronoteStore.self) private var pronote
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("autoSyncReminders") private var autoSync = true
+    @State private var onglet = Onglet.accueil
+    @State private var cheminDevoirs = NavigationPath()
+
+    var body: some View {
+        TabView(selection: $onglet) {
+            Tab("Aujourd'hui", systemImage: "sun.max.fill", value: Onglet.accueil) { AccueilView(onglet: $onglet) }
+            Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) { NotesView() }
+            Tab("Cours", systemImage: "calendar", value: Onglet.cours) { CoursView() }
+            Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) { DevoirsView(chemin: $cheminDevoirs) }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(AccessoireSession(store: store))
+        .overlay(alignment: .top) { Bandeau() }
+        .onOpenURL { url in
+            // devoirs://devoir/<clé> depuis un widget, une notification ou la Live Activity
+            guard url.host() == "devoir", let cle = url.pathComponents.last,
+                  let devoir = store.devoirs.first(where: { $0.key == cle }) else { return }
+            onglet = .devoirs
+            cheminDevoirs = NavigationPath()
+            cheminDevoirs.append(devoir)
+        }
+        .task {
+            await Notifs.demanderAutorisation()
+            await actualiser()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await actualiser() } }
+            if phase == .background { Rafraichissement.programmer() }
+        }
+    }
+
+    private func actualiser() async {
+        async let notes: Void = pronote.actualiser()
+        await store.actualiser(synchroniserRappels: autoSync)
+        await notes
+    }
+}
+
+/// Session de travail au-dessus de la barre d'onglets, visible dans toute l'app.
+struct AccessoireSession: ViewModifier {
+    let store: DevoirsStore
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: store.session != nil) { SessionBarre(store: store) }
+        } else {
+            content
+        }
+    }
+}
+
+struct SessionBarre: View {
+    let store: DevoirsStore
+
+    var body: some View {
+        if let session = store.session {
+            HStack(spacing: 10) {
+                Image(systemName: "timer")
+                Text(session.attributes.titre).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(timerInterval: session.content.state.debut...session.content.state.fin, countsDown: true)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70, alignment: .trailing)
+                Button("Terminer la session", systemImage: "stop.fill") {
+                    Task { await store.terminerSession() }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .frame(width: 44, height: 44)
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.leading, 16)
+        }
+    }
+}
+
+// MARK: - Éléments communs
+
+/// Bouton Réglages, le même dans chaque onglet.
+struct BoutonReglages: ViewModifier {
+    @State private var ouvert = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Réglages", systemImage: "gearshape") { ouvert = true }
+                }
+            }
+            .sheet(isPresented: $ouvert) { ReglagesView() }
+    }
+}
+
+extension View {
+    func avecReglages() -> some View { modifier(BoutonReglages()) }
+
+    /// Fond opaque du contenu : le verre est réservé à la navigation et aux commandes.
+    func carte() -> some View {
+        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22, style: .continuous))
+    }
+}
+
+struct Rubrique<Contenu: View>: View {
+    let titre: String
+    var voirTout: (() -> Void)?
+    @ViewBuilder let contenu: Contenu
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(titre).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let voirTout {
+                    Button("Tout voir", action: voirTout).font(.subheadline.weight(.semibold))
+                }
+            }
+            contenu
+        }
+    }
+}
+
+/// Explique pourquoi les notes ou les cours manquent ; rien à afficher quand tout va bien.
+struct EtatPronote: View {
+    @Environment(PronoteStore.self) private var pronote
+
+    var body: some View {
+        switch pronote.etat {
+        case .sansCode:
+            message("Ajoute le code d'accès", "key.fill", "Saisis le code du mini-PC dans Réglages pour voir tes notes et tes cours.")
+        case .codeRefuse:
+            message("Code d'accès refusé", "lock.fill", "Vérifie le code du mini-PC dans Réglages.")
+        case .horsLigne where pronote.donnees == nil:
+            message("Mini-PC injoignable", "wifi.slash", "Connecte-toi au Wi-Fi de la maison, puis tire vers le bas pour actualiser.")
+        case .horsLigne:
+            Label("Dernière version connue", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
+        case .ok:
+            EmptyView()
+        }
+    }
+
+    private func message(_ titre: String, _ symbole: String, _ texte: String) -> some View {
+        ContentUnavailableView(titre, systemImage: symbole, description: Text(texte))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .carte()
+    }
+}

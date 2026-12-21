@@ -15,9 +15,11 @@ final class PontMontre: NSObject, WCSessionDelegate {
         guard let data = try? Data(contentsOf: DevoirsAPI.fichierCache),
               var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let devoirs = json["devoirs"] as? [[String: Any]] else { return nil }
+        let faits = Suivi.faits
         json["devoirs"] = devoirs.map { d -> [String: Any] in
             var d = d
             d["brouillonHTML"] = nil
+            if let cle = d["key"] as? String, faits.contains(cle) { d["fait"] = true }
             return d
         }
         return try? JSONSerialization.data(withJSONObject: json)

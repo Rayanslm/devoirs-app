@@ -1,0 +1,9 @@
+[Unit]
+Description=Exporter PRONOTE pour l'app iPhone toutes les heures (7h-22h)
+
+[Timer]
+OnCalendar=*-*-* 07..22:50
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

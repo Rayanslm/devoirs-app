@@ -16,7 +16,7 @@ struct Devoir: Codable, Identifiable, Hashable {
     let titre: String
     let pourLe: String          // AAAA-MM-JJ
     let consigne: String
-    let fait: Bool
+    var fait: Bool              // PRONOTE, ou marqué fait sur l'iPhone (voir Suivi)
     let analyse: Bool
     let minutes: Int?
     let categorie: String?      // COURT / MOYEN / LONG
@@ -60,6 +60,16 @@ extension Devoir {
         case "LONG": return .red
         default: return .gray
         }
+    }
+
+    /// Couleur de la matière (`couleur` dépend, elle, de la durée).
+    var couleurMatiere: Color { Matiere.couleur(matierePronote) }
+
+    /// Minutes à faire chaque jour d'ici la veille du rendu, arrondies à 5 min.
+    /// nil quand répartir n'a pas de sens (devoir court ou à rendre demain).
+    var minutesParJour: Int? {
+        guard let minutes, minutes > 20, joursRestants > 1 else { return nil }
+        return Int((Double(minutes) / Double(joursRestants) / 5).rounded(.up)) * 5
     }
 
     var symbole: String {
@@ -149,6 +159,22 @@ extension Devoir {
     ]
 }
 
+enum Matiere {
+    static func couleur(_ code: String) -> Color {
+        switch code.uppercased() {
+        case "FRANCAIS": return .indigo
+        case "MATHEMATIQUES", "CO INTER MATHS": return .cyan
+        case "ANGLAIS LV1": return .purple
+        case "HIST.GEO.EN.MOR.CIV.": return .brown
+        case "SC.PHYS.& PHYS.APPLI": return .teal
+        case "ECONOMIE-GESTION": return .mint
+        case "ED.PHYSIQUE & SPORT.": return .green
+        case "ARTS APPL.CULT.ARTIS": return .pink
+        default: return .blue
+        }
+    }
+}
+
 enum Format {
     static func duree(_ m: Int) -> String {
         if m < 60 { return "\(m) min" }
@@ -159,7 +185,8 @@ enum Format {
         let cal = Calendar.current
         if cal.isDateInToday(d) { return "Aujourd'hui" }
         if cal.isDateInTomorrow(d) { return "Demain" }
-        return d.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "fr_FR"))).capitalized
+        let texte = d.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "fr_FR")))
+        return texte.prefix(1).uppercased() + texte.dropFirst()
     }
 
     static func jourCourt(_ d: Date) -> String {

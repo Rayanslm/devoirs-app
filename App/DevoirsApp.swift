@@ -7,11 +7,13 @@ import Observation
 struct DevoirsApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = DevoirsStore()
+    @State private var pronote = PronoteStore()
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            Racine()
                 .environment(store)
+                .environment(pronote)
         }
         .backgroundTask(.appRefresh(Rafraichissement.identifiant)) {
             await Rafraichissement.executer()
@@ -26,14 +28,15 @@ final class DevoirsStore {
     var misAJour: String?
     var horsLigne = false
     var chargement = false
-    /// Bandeau discret en bas de l'écran (disparaît tout seul).
+    /// Bandeau discret en haut de l'écran (disparaît tout seul).
     var bandeau: String?
     var dernierBilanRappels: String?
     var session: Activity<SessionTravailAttributes>?
+    private var etapesCochees = Suivi.etapes
 
     init() {
         if let cache = DevoirsAPI.enCache() {
-            devoirs = cache.devoirs
+            devoirs = Suivi.appliquer(cache.devoirs)
             misAJour = cache.misAJour
         }
         session = Activity<SessionTravailAttributes>.activities.first
@@ -41,10 +44,17 @@ final class DevoirsStore {
 
     var aFaire: [Devoir] { devoirs.filter { !$0.fait } }
     var totalMinutes: Int { aFaire.compactMap(\.minutes).reduce(0, +) }
-    var nbPrepares: Int { aFaire.filter(\.prepare).count }
+
+    var termines: [Devoir] { devoirs.filter(\.fait).sorted { $0.echeance < $1.echeance } }
+
+    /// Devoir à commencer en premier : le plus proche, puis le plus long.
+    var prioritaire: Devoir? {
+        aFaire.filter { $0.joursRestants >= 0 }
+            .min { ($0.echeance, -($0.minutes ?? 0)) < ($1.echeance, -($1.minutes ?? 0)) }
+    }
 
     var parJour: [(date: Date, devoirs: [Devoir])] {
-        Dictionary(grouping: devoirs, by: { $0.echeance })
+        Dictionary(grouping: aFaire, by: { $0.echeance })
             .sorted { $0.key < $1.key }
             .map { (date: $0.key, devoirs: $0.value.sorted { $0.matiere < $1.matiere }) }
     }
@@ -61,14 +71,15 @@ final class DevoirsStore {
         defer { chargement = false }
         do {
             let r = try await DevoirsAPI.telecharger()
+            let recus = Suivi.appliquer(r.devoirs)
             withAnimation(.snappy) {
-                devoirs = r.devoirs
+                devoirs = recus
                 misAJour = r.misAJour
                 horsLigne = false
             }
             WidgetCenter.shared.reloadAllTimelines()
-            await Notifs.signalerNouveaux(r.devoirs)
-            await Notifs.planifierVeille(r.devoirs)
+            await Notifs.signalerNouveaux(recus)
+            await Notifs.planifierVeille(recus)
             PontMontre.shared.envoyer()
         } catch {
             horsLigne = true
@@ -76,11 +87,46 @@ final class DevoirsStore {
         if synchroniserRappels { await synchroniser(silencieux: true) }
     }
 
-    /// silencieux : aucun message si rien n'a changé.
-    func synchroniser(silencieux: Bool) async {
+    // MARK: Avancement
+
+    /// Un devoir déjà fait dans PRONOTE ne peut pas être rouvert depuis l'app.
+    func peutRouvrir(_ devoir: Devoir) -> Bool { devoir.fait && Suivi.faits.contains(devoir.key) }
+
+    func marquer(_ devoir: Devoir, fait: Bool) async {
+        guard let i = devoirs.firstIndex(where: { $0.key == devoir.key }), devoirs[i].fait != fait,
+              fait || peutRouvrir(devoirs[i]) else { return }
+        if fait { Suivi.faits.insert(devoir.key) } else { Suivi.faits.remove(devoir.key) }
+        withAnimation(.snappy) { devoirs[i].fait = fait }
+        if fait, session?.attributes.devoirKey == devoir.key { await terminerSession() }
+        await Notifs.planifierVeille(devoirs)
+        PontMontre.shared.envoyer()
+        if UserDefaults.standard.object(forKey: "autoSyncReminders") as? Bool ?? true {
+            await synchroniser(silencieux: true, rouvrir: fait ? nil : devoir.key)
+        }
+    }
+
+    func estCochee(_ etape: String, _ cle: String) -> Bool { etapesCochees[cle]?.contains(etape) ?? false }
+
+    func basculer(_ etape: String, _ cle: String) {
+        var cochees = etapesCochees[cle] ?? []
+        if let i = cochees.firstIndex(of: etape) { cochees.remove(at: i) } else { cochees.append(etape) }
+        withAnimation(.snappy) { etapesCochees[cle] = cochees }
+        Suivi.etapes = etapesCochees
+    }
+
+    /// Étapes cochées et total, d'après les cases du brouillon. nil s'il n'y en a pas.
+    func progression(_ devoir: Devoir) -> (faites: Int, total: Int)? {
+        let etapes = devoir.etapes
+        guard !etapes.isEmpty else { return nil }
+        return (etapes.filter { estCochee($0, devoir.key) }.count, etapes.count)
+    }
+
+    /// silencieux : aucun message si rien n'a changé. rouvrir : devoir dont le rappel doit être décoché.
+    func synchroniser(silencieux: Bool, rouvrir: String? = nil) async {
         let nom = UserDefaults.standard.string(forKey: "remindersList") ?? ""
         do {
-            let b = try await RemindersSync.shared.synchroniser(devoirs, liste: nom.isEmpty ? "Devoirs" : nom)
+            let b = try await RemindersSync.shared.synchroniser(devoirs, liste: nom.isEmpty ? "Devoirs" : nom,
+                                                                      rouvrir: rouvrir)
             var parties: [String] = []
             if b.crees > 0 { parties.append("\(b.crees) ajouté\(b.crees > 1 ? "s" : "")") }
             if b.modifies > 0 { parties.append("\(b.modifies) mis à jour") }

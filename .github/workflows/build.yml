@@ -2,7 +2,7 @@ name: Compiler l'app (IPA non signée pour Sideloadly)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ameliorations-**"]
   workflow_dispatch:
 
 permissions:
@@ -66,6 +66,7 @@ jobs:
           path: Devoirs.ipa
 
       - name: Publier dans la release « latest »
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest

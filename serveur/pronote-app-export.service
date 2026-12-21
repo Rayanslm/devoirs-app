@@ -1,0 +1,19 @@
+[Unit]
+Description=Exporter les notes et les cours PRONOTE pour l'app iPhone
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pronote-mcp
+Group=pronote-mcp
+StateDirectory=pronote-app
+StateDirectoryMode=0700
+ExecStart=/opt/pronote-mcp/.venv/bin/python /opt/pronote-app/export.py
+TimeoutStartSec=600
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/pronote-mcp

@@ -8,6 +8,8 @@ struct ReglagesView: View {
     @AppStorage("autoSyncReminders") private var autoSync = true
     @AppStorage("notifNouveaux") private var notifNouveaux = true
     @AppStorage("notifVeille") private var notifVeille = true
+    @Environment(PronoteStore.self) private var pronote
+    @State private var code = CodeAcces.valeur
 
     var body: some View {
         NavigationStack {
@@ -44,10 +46,14 @@ struct ReglagesView: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    SecureField("Code d'accès", text: $code)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .onSubmit(enregistrerCode)
                 } header: {
                     Text("Mini-PC")
                 } footer: {
-                    Text("Laisse vide pour utiliser l'adresse de la maison. Les devoirs se mettent à jour quand l'iPhone est sur le Wi-Fi de la maison ; ailleurs, la dernière version est gardée.")
+                    Text("Le code d'accès protège tes notes et tes cours ; il reste dans le trousseau de l'iPhone. Laisse l'adresse vide pour utiliser l'adresse de la maison. Les devoirs se mettent à jour quand l'iPhone est sur le Wi-Fi de la maison ; ailleurs, la dernière version est gardée.")
                 }
 
                 Section("À propos") {
@@ -60,9 +66,18 @@ struct ReglagesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("OK", systemImage: "checkmark") { dismiss() }
+                    Button("OK", systemImage: "checkmark") {
+                        enregistrerCode()
+                        dismiss()
+                    }
                 }
             }
         }
+    }
+
+    private func enregistrerCode() {
+        guard code != CodeAcces.valeur else { return }
+        CodeAcces.valeur = code
+        Task { await pronote.actualiser() }
     }
 }
