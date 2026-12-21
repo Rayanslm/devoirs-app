@@ -8,12 +8,14 @@ struct DevoirsApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = DevoirsStore()
     @State private var pronote = PronoteStore()
+    @State private var claude = ClaudeStore()
 
     var body: some Scene {
         WindowGroup {
             Racine()
                 .environment(store)
                 .environment(pronote)
+                .environment(claude)
         }
         .backgroundTask(.appRefresh(Rafraichissement.identifiant)) {
             await Rafraichissement.executer()

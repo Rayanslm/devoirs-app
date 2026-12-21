@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum Onglet: Hashable { case accueil, notes, cours, devoirs }
+enum Onglet: Hashable { case accueil, cours, devoirs, notes, claude }
 
 /// Barre d'onglets système : iOS lui donne lui-même le rendu Liquid Glass.
 struct Racine: View {
@@ -13,11 +13,13 @@ struct Racine: View {
 
     var body: some View {
         TabView(selection: $onglet) {
-            Tab("Aujourd'hui", systemImage: "sun.max.fill", value: Onglet.accueil) { AccueilView(onglet: $onglet) }
-            Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) { NotesView() }
+            Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) { AccueilView(onglet: $onglet) }
             Tab("Cours", systemImage: "calendar", value: Onglet.cours) { CoursView() }
             Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) { DevoirsView(chemin: $cheminDevoirs) }
+            Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) { NotesView() }
+            Tab("Claude", systemImage: "sparkles", value: Onglet.claude) { ClaudeView() }
         }
+        .fontDesign(.rounded)
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(AccessoireSession(store: store))
         .overlay(alignment: .top) { Bandeau() }
@@ -119,10 +121,14 @@ struct Rubrique<Contenu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(titre).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(titre).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let voirTout {
-                    Button("Tout voir", action: voirTout).font(.subheadline.weight(.semibold))
+                    Button("Tout voir", action: voirTout)
+                        .font(.subheadline.weight(.bold))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .tint(.secondary)
                 }
             }
             contenu

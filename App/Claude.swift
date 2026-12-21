@@ -1,0 +1,296 @@
+import Foundation
+import Observation
+import SwiftUI
+
+struct MessageClaude: Identifiable, Hashable {
+    enum Auteur: String { case eleve, claude }
+    let id = UUID()
+    let auteur: Auteur
+    let texte: String
+}
+
+/// Conversations avec Claude, qui tourne sur le mini-PC (serveur/claude.py). Rien n'est gardé après la fermeture de l'app.
+@MainActor
+@Observable
+final class ClaudeStore {
+    /// Clé de la conversation générale ; les autres sont les clés des devoirs.
+    static let generale = "general"
+
+    private(set) var conversations: [String: [MessageClaude]] = [:]
+    private(set) var enAttente: Set<String> = []
+    private(set) var erreurs: [String: String] = [:]
+
+    func messages(_ cle: String) -> [MessageClaude] { conversations[cle] ?? [] }
+
+    func envoyer(_ texte: String, cle: String, contexte: String) async {
+        let question = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !enAttente.contains(cle) else { return }
+        withAnimation(.snappy) { conversations[cle, default: []].append(MessageClaude(auteur: .eleve, texte: question)) }
+        await demander(cle: cle, contexte: contexte)
+    }
+
+    /// Redemande une réponse au dernier message, après une erreur.
+    func demander(cle: String, contexte: String) async {
+        guard !enAttente.contains(cle), messages(cle).last?.auteur == .eleve else { return }
+        erreurs[cle] = nil
+        enAttente.insert(cle)
+        defer { enAttente.remove(cle) }
+        do {
+            let reponse = try await appeler(messages(cle), contexte: contexte)
+            withAnimation(.snappy) { conversations[cle, default: []].append(MessageClaude(auteur: .claude, texte: reponse)) }
+        } catch let erreur as ErreurClaude {
+            erreurs[cle] = erreur.message
+        } catch {
+            erreurs[cle] = "Mini-PC injoignable. Claude répond seulement sur le Wi-Fi de la maison."
+        }
+    }
+
+    func effacer(_ cle: String) {
+        guard !enAttente.contains(cle) else { return }
+        withAnimation(.snappy) { conversations[cle] = nil }
+        erreurs[cle] = nil
+    }
+
+    private struct ErreurClaude: Error { let message: String }
+
+    private func appeler(_ messages: [MessageClaude], contexte: String) async throws -> String {
+        let code = CodeAcces.valeur
+        guard !code.isEmpty else { throw ErreurClaude(message: "Ajoute le code d'accès du mini-PC dans Réglages.") }
+        guard var adresse = URLComponents(string: DevoirsAPI.serveur) else { throw URLError(.badURL) }
+        adresse.port = 8792
+        adresse.path = "/api/claude"
+        guard let url = adresse.url else { throw URLError(.badURL) }
+        var requete = URLRequest(url: url, timeoutInterval: 130)
+        requete.httpMethod = "POST"
+        requete.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
+        requete.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        requete.httpBody = try JSONSerialization.data(withJSONObject: [
+            "contexte": contexte,
+            "messages": messages.suffix(20).map { ["role": $0.auteur.rawValue, "texte": $0.texte] },
+        ])
+        let (data, reponse) = try await URLSession.shared.data(for: requete)
+        switch (reponse as? HTTPURLResponse)?.statusCode {
+        case 200:
+            return try JSONDecoder().decode([String: String].self, from: data)["reponse"] ?? ""
+        case 401:
+            throw ErreurClaude(message: "Code d'accès refusé. Vérifie-le dans Réglages.")
+        case 413:
+            throw ErreurClaude(message: "La conversation est trop longue. Commence-en une nouvelle.")
+        case 429:
+            throw ErreurClaude(message: "Claude répond déjà à une autre question. Réessaie dans un instant.")
+        default:
+            throw ErreurClaude(message: "Claude n'a pas pu répondre. Réessaie.")
+        }
+    }
+}
+
+/// Ce que Claude reçoit avec la question. Les absences et les retards ne sont jamais envoyés.
+@MainActor
+enum ContexteClaude {
+    static func devoir(_ d: Devoir, store: DevoirsStore) -> String {
+        var parties = [
+            "Date du jour : \(Format.jourComplet(.now))",
+            "Devoir de \(d.matiere) : \(d.titre)",
+            "Pour le \(Format.jourComplet(d.echeance)), temps estimé \(d.dureeTexte)",
+            "Consigne PRONOTE : \(d.consigne)",
+            "Résumé : \(d.resume)",
+        ]
+        let etapes = d.etapes.map { (store.estCochee($0, d.key) ? "[fait] " : "[à faire] ") + $0 }
+        if !etapes.isEmpty { parties.append("Étapes :\n" + etapes.joined(separator: "\n")) }
+        if let brouillon = d.brouillonMarkdown, !brouillon.isEmpty {
+            parties.append("Brouillon ou conseils déjà préparés :\n" + String(brouillon.prefix(30_000)))
+        }
+        return parties.joined(separator: "\n\n")
+    }
+
+    static func general(store: DevoirsStore, pronote: PronoteStore) -> String {
+        var parties = ["Date du jour : \(Format.jourComplet(.now))"]
+        parties.append("Devoirs à faire :\n" + store.aFaire.map {
+            "- \($0.matiere), pour le \(Format.jourComplet($0.echeance)) : \($0.titre) (\($0.dureeTexte)). \($0.resume)"
+        }.joined(separator: "\n"))
+        if let d = pronote.donnees {
+            parties.append("Moyenne générale \(Format.moyenne(d.moyennes.generale)), classe \(Format.moyenne(d.moyennes.generaleClasse))\n"
+                + d.moyennes.matieres.map { "- \($0.nom) : \(Format.moyenne($0.moyenne)), classe \(Format.moyenne($0.classe))" }.joined(separator: "\n"))
+            parties.append("Notes, de la plus récente à la plus ancienne :\n" + d.notes.prefix(30).map {
+                "- \($0.date) \($0.matiere) : \($0.note.map(Format.note) ?? $0.mention)/\(Format.note($0.sur)) coef. \(Format.note($0.coef)) \($0.commentaire)"
+            }.joined(separator: "\n"))
+            parties.append("Prochains cours :\n" + d.cours.filter { $0.dateFin > .now }.prefix(30).map {
+                "- \($0.debut) à \(Format.heure($0.dateFin)) \($0.matiere) \($0.salle)\($0.annule ? " ANNULÉ" : "")"
+            }.joined(separator: "\n"))
+        }
+        return parties.joined(separator: "\n\n")
+    }
+}
+
+struct ClaudeView: View {
+    @Environment(DevoirsStore.self) private var store
+    @Environment(PronoteStore.self) private var pronote
+
+    var body: some View {
+        NavigationStack {
+            ConversationClaude(cle: ClaudeStore.generale,
+                               suggestions: ["Organise ma semaine", "Que réviser en priorité ?", "Interroge-moi", "Explique-moi une notion"],
+                               contexte: { ContexteClaude.general(store: store, pronote: pronote) })
+                .navigationTitle("Claude")
+                .avecReglages()
+        }
+    }
+}
+
+/// Conversation à propos d'un devoir, ouverte depuis sa fiche.
+struct ClaudeDevoirView: View {
+    @Environment(DevoirsStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let devoir: Devoir
+
+    var body: some View {
+        NavigationStack {
+            ConversationClaude(cle: devoir.key,
+                               suggestions: ["Explique la consigne", "Par quoi commencer ?", "Interroge-moi", "Vérifie ma réponse", "Plus simple"],
+                               contexte: { ContexteClaude.devoir(devoir, store: store) })
+                .navigationTitle(devoir.titre)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fermer", systemImage: "xmark") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+struct ConversationClaude: View {
+    @Environment(ClaudeStore.self) private var claude
+    let cle: String
+    let suggestions: [String]
+    let contexte: () -> String
+    @State private var texte = ""
+    @FocusState private var saisie: Bool
+
+    private var attend: Bool { claude.enAttente.contains(cle) }
+    private var vide: Bool { texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        ScrollViewReader { defilement in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if claude.messages(cle).isEmpty { accueil }
+                    ForEach(claude.messages(cle)) { BulleClaude(message: $0) }
+                    if attend {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Claude réfléchit…").foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                    }
+                    if let erreur = claude.erreurs[cle] {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(erreur, systemImage: "exclamationmark.triangle.fill")
+                            Button("Réessayer") { Task { await claude.demander(cle: cle, contexte: contexte()) } }
+                                .buttonStyle(.bordered)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .carte()
+                    }
+                    Color.clear.frame(height: 1).id("fin")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: claude.messages(cle).count) { withAnimation { defilement.scrollTo("fin", anchor: .bottom) } }
+            .onChange(of: attend) { withAnimation { defilement.scrollTo("fin", anchor: .bottom) } }
+        }
+        .background(Fond(gauche: .orange, droite: Color.claude))
+        .safeAreaInset(edge: .bottom) { barre }
+        .toolbar {
+            if !claude.messages(cle).isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Nouvelle conversation", systemImage: "square.and.pencil") { claude.effacer(cle) }.disabled(attend)
+                }
+            }
+        }
+    }
+
+    private var accueil: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "sparkles").font(.system(size: 44)).foregroundStyle(Color.claude)
+            Text("Pose ta question").font(.title2.weight(.heavy))
+            Text("Claude t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    private var barre: some View {
+        VStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(suggestions, id: \.self) { s in
+                        // « Vérifie ma réponse » attend un texte : on remplit le champ au lieu d'envoyer.
+                        Button(s) { if s == "Vérifie ma réponse" { texte = s + " : "; saisie = true } else { envoyer(s) } }
+                            .font(.subheadline.weight(.bold))
+                            .buttonStyle(.glass)
+                            .controlSize(.large)
+                            .disabled(attend)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollClipDisabled()
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Pose ta question", text: $texte, axis: .vertical)
+                    .lineLimit(1...5)
+                    .focused($saisie)
+                    .padding(.vertical, 11)
+                Button("Envoyer", systemImage: "arrow.up") { envoyer(texte) }
+                    .labelStyle(.iconOnly)
+                    .font(.headline)
+                    .foregroundStyle(Color(.systemBackground))
+                    .frame(width: 44, height: 44)
+                    .background(Color.claude, in: .circle)
+                    .buttonStyle(.plain)
+                    .opacity(vide || attend ? 0.4 : 1)
+                    .disabled(vide || attend)
+            }
+            .padding(.leading, 18)
+            .padding(6)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
+            .padding(.horizontal, 16)
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func envoyer(_ question: String) {
+        texte = ""
+        Task { await claude.envoyer(question, cle: cle, contexte: contexte()) }
+    }
+}
+
+struct BulleClaude: View {
+    let message: MessageClaude
+
+    var body: some View {
+        if message.auteur == .eleve {
+            Text(message.texte)
+                .foregroundStyle(Color(.systemBackground))
+                .padding(.horizontal, 15)
+                .padding(.vertical, 11)
+                .background(Color.claude, in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.leading, 50)
+        } else {
+            MarkdownView(message.texte, cle: "claude")
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(Color(.secondarySystemGroupedBackground),
+                            in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22))
+                .padding(.trailing, 24)
+        }
+    }
+}

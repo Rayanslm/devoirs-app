@@ -199,9 +199,6 @@ final class PronoteStore {
         (donnees?.cours ?? []).filter { Calendar.current.isDate($0.dateDebut, inSameDayAs: jour) }
     }
 
-    func coursActuel(_ maintenant: Date) -> Cours? {
-        (donnees?.cours ?? []).first { !$0.annule && $0.dateDebut <= maintenant && maintenant < $0.dateFin }
-    }
 
     /// Cours restants aujourd'hui, sinon ceux du prochain jour de classe.
     var prochainsCours: (jour: Date, cours: [Cours])? {

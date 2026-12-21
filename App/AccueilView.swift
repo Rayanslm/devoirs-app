@@ -10,43 +10,49 @@ struct AccueilView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    EtatPronote()
-                    TimelineView(.everyMinute) { temps in journee(temps.date) }
-                    if let devoir = store.prioritaire {
-                        Rubrique(titre: "À commencer", voirTout: { onglet = .devoirs }) {
-                            CarteDevoir(devoir: devoir, detaillee: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    entete
+                    VStack(alignment: .leading, spacing: 24) {
+                        EtatPronote()
+                        if let prochains = pronote.prochainsCours {
+                            Rubrique(titre: Format.jour(prochains.jour), voirTout: { onglet = .cours }) {
+                                ListeCours(cours: Array(prochains.cours.prefix(4)), pauses: false)
+                            }
                         }
-                    }
-                    if let notes = pronote.donnees?.notes, !notes.isEmpty {
-                        Rubrique(titre: "Dernières notes", voirTout: { onglet = .notes }) {
-                            LazyVGrid(columns: colonnes, spacing: 12) {
-                                ForEach(notes.prefix(4)) { TuileNote(note: $0) }
+                        if let devoir = store.prioritaire {
+                            Rubrique(titre: "À commencer", voirTout: { onglet = .devoirs }) {
+                                CarteDevoir(devoir: devoir, actions: false)
+                            }
+                        }
+                        if let notes = pronote.donnees?.notes, !notes.isEmpty {
+                            Rubrique(titre: "Dernières notes", voirTout: { onglet = .notes }) {
+                                BandeNotes(notes: Array(notes.prefix(6)))
                             }
                         }
                     }
-                    if let d = pronote.donnees, !(d.absences.isEmpty && d.retards.isEmpty) {
-                        NavigationLink {
-                            VieScolaireView(donnees: d)
-                        } label: {
-                            HStack {
-                                Label("Absences et retards", systemImage: "person.crop.circle.badge.clock")
-                                Spacer()
-                                Text("\(d.absences.count + d.retards.count)").foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                            }
-                            .padding(16)
-                            .carte()
-                        }
-                        .buttonStyle(.plain)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // feuille claire posée sur l'en-tête ; elle continue sous la fin du contenu
+                    .background {
+                        UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)
+                            .fill(Color(.systemGroupedBackground))
+                            .padding(.bottom, -1000)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
             }
-            .background(Fond(gauche: Matiere.couleur("MATHEMATIQUES"), droite: Matiere.couleur("FRANCAIS")))
-            .navigationTitle("Aujourd'hui")
-            .navigationSubtitle(Format.jourComplet(.now))
+            .background(alignment: .top) {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Matiere.teinte(0x1D2B7A), Matiere.teinte(0x3B3FC0), Matiere.teinte(0x6A4BD8)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .frame(height: 460)
+                    Color(.systemGroupedBackground)
+                }
+                .ignoresSafeArea()
+            }
+            .navigationTitle("Accueil")
+            .toolbar(removing: .title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
             .avecReglages()
             .refreshable {
@@ -56,136 +62,65 @@ struct AccueilView: View {
         }
     }
 
-    private var colonnes: [GridItem] {
-        taille.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())]
-    }
-
-    /// Le cours en cours (ou le prochain) en grand, puis les deux suivants.
-    @ViewBuilder
-    private func journee(_ maintenant: Date) -> some View {
-        if let prochains = pronote.prochainsCours {
-            let actifs = prochains.cours.filter { !$0.annule }
-            let vedette = pronote.coursActuel(maintenant) ?? actifs.first
-            VStack(spacing: 12) {
-                if let vedette {
-                    Button { onglet = .cours } label: { CarteCours(cours: vedette, maintenant: maintenant) }
-                        .buttonStyle(.plain)
-                }
-                let suite = actifs.filter { $0 != vedette }.prefix(2)
-                if !suite.isEmpty {
-                    LazyVGrid(columns: colonnes, spacing: 12) {
-                        ForEach(suite) { TuileCours(cours: $0) }
-                    }
-                }
-                ForEach(prochains.cours.filter(\.annule)) { c in
-                    Label("\(c.matiere) à \(Format.heure(c.dateDebut)) : cours annulé", systemImage: "calendar.badge.minus")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .carte()
-                }
-            }
-        }
-    }
-}
-
-struct CarteCours: View {
-    let cours: Cours
-    let maintenant: Date
-
-    private var enCours: Bool { cours.dateDebut <= maintenant && maintenant < cours.dateFin }
-
-    private var moment: String {
-        if enCours { return "En cours" }
-        return Calendar.current.isDateInToday(cours.dateDebut) ? "Prochain cours" : Format.jour(cours.dateDebut)
-    }
-
-    private var reste: String {
-        if enCours { return "Encore \(Format.duree(Int((cours.dateFin.timeIntervalSince(maintenant) / 60).rounded(.up))))" }
-        let minutes = Int((cours.dateDebut.timeIntervalSince(maintenant) / 60).rounded(.up))
-        return minutes < 120 ? "Dans \(Format.duree(max(minutes, 0)))" : cours.prof
-    }
-
-    private var part: Double {
-        let duree = cours.dateFin.timeIntervalSince(cours.dateDebut)
-        return duree > 0 ? min(max(maintenant.timeIntervalSince(cours.dateDebut) / duree, 0), 1) : 0
-    }
-
-    var body: some View {
+    private var entete: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(moment)
-                Spacer()
-                if !cours.salle.isEmpty { Text("Salle \(cours.salle)") }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Format.jourComplet(.now)).font(.subheadline.weight(.bold))
+                Text("Salut !").font(.largeTitle.weight(.black)).accessibilityAddTraits(.isHeader)
             }
-            .font(.subheadline.weight(.semibold))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(cours.matiere)
-                    .font(.largeTitle.weight(.heavy))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.leading)
-                if !reste.isEmpty { Text(reste) }
-            }
-            VStack(spacing: 6) {
-                if enCours { ProgressView(value: part).tint(.white) }
-                HStack {
-                    Text(Format.heure(cours.dateDebut))
-                    Spacer()
-                    Text(Format.heure(cours.dateFin))
+            .foregroundStyle(.white)
+            LazyVGrid(columns: colonnes, spacing: 10) {
+                Button { onglet = .notes } label: {
+                    Raccourci(emoji: "📈", titre: "Moyenne", detail: "\(Format.moyenne(pronote.donnees?.moyennes.generale)) sur 20")
                 }
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(20)
-        .background(alignment: .bottomTrailing) { Filigrane(code: cours.code, taille: 150).offset(x: 24, y: 30) }
-        .background(Matiere.couleur(cours.code))
-        .clipShape(.rect(cornerRadius: 30, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct TuileCours: View {
-    let cours: Cours
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TuileIcone(code: cours.code, taille: 36)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Format.heure(cours.dateDebut)).font(.subheadline).foregroundStyle(.secondary)
-                Text(cours.matiere).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
-                Text(cours.salle.isEmpty ? " " : "Salle \(cours.salle)").font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .carte()
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct TuileNote: View {
-    let note: Note
-
-    var body: some View {
-        HStack(spacing: 12) {
-            TuileIcone(code: note.code, taille: 40)
-            VStack(alignment: .leading, spacing: 1) {
-                if let valeur = note.note {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(Format.note(valeur)).font(.title2.weight(.heavy))
-                        if note.sur != 20 { Text("/\(Format.note(note.sur))").font(.footnote).foregroundStyle(.secondary) }
+                Button { onglet = .devoirs } label: {
+                    Raccourci(emoji: "📝", titre: "Devoirs", detail: store.aFaire.isEmpty ? "Rien à faire" : "\(store.aFaire.count) à faire")
+                }
+                if let d = pronote.donnees {
+                    NavigationLink { VieScolaireView(donnees: d) } label: {
+                        Raccourci(emoji: "🪑", titre: "Absences", detail: absences(d))
                     }
-                } else {
-                    Text(note.mention).font(.headline)
                 }
-                Text(note.matiere).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Button { onglet = .claude } label: {
+                    Raccourci(emoji: "✨", titre: "Claude", detail: "Pose ta question")
+                }
             }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
+    }
+
+    private var colonnes: [GridItem] {
+        taille.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+    }
+
+    private func absences(_ d: PronoteReponse) -> String {
+        let aJustifier = d.absences.filter { !$0.justifiee }.count + d.retards.filter { !$0.justifie }.count
+        if aJustifier > 0 { return "\(aJustifier) à justifier" }
+        return d.absences.isEmpty && d.retards.isEmpty ? "Aucune" : "Tout est justifié"
+    }
+}
+
+struct Raccourci: View {
+    let emoji: String
+    let titre: String
+    let detail: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(emoji).font(.title2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(titre).font(.subheadline.weight(.heavy)).foregroundStyle(Color.black)
+                Text(detail).font(.footnote.weight(.semibold)).foregroundStyle(Color.black.opacity(0.7))
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .carte()
+        .padding(.horizontal, 12)
+        .frame(minHeight: 58)
+        .background(Color.white.opacity(0.9), in: .rect(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

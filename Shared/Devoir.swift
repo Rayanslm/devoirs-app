@@ -145,20 +145,38 @@ extension Devoir {
     ]
 }
 
-/// Couleur et symbole de chaque matière. Les couleurs sont assez foncées pour porter du texte blanc.
+/// Couleur, symbole et emoji de chaque matière. Les couleurs sont assez foncées pour porter du texte blanc.
 enum Matiere {
-    static func couleur(_ code: String) -> Color {
+    static func couleur(_ code: String) -> Color { teinte(hex(code)) }
+
+    static func hex(_ code: String) -> UInt32 {
         switch code.uppercased() {
-        case "FRANCAIS", "CO INTER FRANÇAIS": return teinte(0x5B4BDB)
-        case "MATHEMATIQUES", "CO INTER MATHS": return teinte(0x0B6FB0)
-        case "ANGLAIS LV1": return teinte(0xA8327F)
-        case "SC.PHYS.& PHYS.APPLI": return teinte(0x0C7862)
-        case "HIST.GEO.EN.MOR.CIV.": return teinte(0xA84B0C)
-        case "ECONOMIE-GESTION": return teinte(0x7D5A00)
-        case "ED.PHYSIQUE & SPORT.": return teinte(0x2C7A33)
-        case "PREVENT.-SANTE-ENV.": return teinte(0xB3303C)
-        case "ARTS APPL.CULT.ARTIS": return teinte(0x8A3FB0)
-        default: return teinte(0x44546F)
+        case "FRANCAIS", "CO INTER FRANÇAIS": return 0x5B4BDB
+        case "MATHEMATIQUES", "CO INTER MATHS": return 0x0B6FB0
+        case "ANGLAIS LV1": return 0xA8327F
+        case "SC.PHYS.& PHYS.APPLI": return 0x0C7862
+        case "HIST.GEO.EN.MOR.CIV.": return 0xA84B0C
+        case "ECONOMIE-GESTION": return 0x7D5A00
+        case "ED.PHYSIQUE & SPORT.": return 0x2C7A33
+        case "PREVENT.-SANTE-ENV.": return 0xB3303C
+        case "ARTS APPL.CULT.ARTIS": return 0x8A3FB0
+        default: return 0x44546F
+        }
+    }
+
+    static func emoji(_ code: String) -> String {
+        switch code.uppercased() {
+        case "FRANCAIS", "CO INTER FRANÇAIS": return "📚"
+        case "MATHEMATIQUES", "CO INTER MATHS": return "📐"
+        case "ANGLAIS LV1": return "🌍"
+        case "HIST.GEO.EN.MOR.CIV.": return "🗺️"
+        case "SC.PHYS.& PHYS.APPLI": return "🧪"
+        case "ECONOMIE-GESTION": return "💼"
+        case "ED.PHYSIQUE & SPORT.": return "🏃"
+        case "ENS.TECHNOL.PROFESS.": return "🛠️"
+        case "PREVENT.-SANTE-ENV.": return "🩺"
+        case "ARTS APPL.CULT.ARTIS": return "🎨"
+        default: return "🎓"
         }
     }
 
@@ -178,7 +196,7 @@ enum Matiere {
         }
     }
 
-    private static func teinte(_ hex: UInt32) -> Color {
+    static func teinte(_ hex: UInt32) -> Color {
         Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }

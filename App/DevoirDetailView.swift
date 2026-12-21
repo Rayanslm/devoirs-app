@@ -6,6 +6,7 @@ struct DevoirDetailView: View {
     private let initial: Devoir
     @Environment(DevoirsStore.self) private var store
     @State private var vue = Vue.aFaire
+    @State private var claudeOuvert = false
 
     init(devoir: Devoir) { initial = devoir }
 
@@ -67,6 +68,22 @@ struct DevoirDetailView: View {
                 .carte()
             }
         }
+        Button { claudeOuvert = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.title2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Demander à Claude").font(.headline.weight(.heavy))
+                    Text("Explique, interroge ou relit ton travail").font(.subheadline.weight(.semibold))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.subheadline.bold())
+            }
+            .foregroundStyle(Color.claude)
+            .padding(16)
+            .background(Color.claude.opacity(0.13), in: .rect(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir).fontDesign(.rounded) }
         Section2(titre: "Consigne PRONOTE") {
             VStack(alignment: .leading, spacing: 10) {
                 if !consigneSansLiens.isEmpty { Text(consigneSansLiens) }

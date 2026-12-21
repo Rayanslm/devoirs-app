@@ -12,7 +12,7 @@ struct DevoirsView: View {
                     if store.aFaire.isEmpty { VideCarte() }
                     ForEach(store.parJour, id: \.date) { groupe in
                         Rubrique(titre: Format.jour(groupe.date)) {
-                            ForEach(groupe.devoirs) { CarteDevoir(devoir: $0, detaillee: true) }
+                            ForEach(groupe.devoirs) { CarteDevoir(devoir: $0) }
                         }
                     }
                     if !store.termines.isEmpty {
@@ -38,50 +38,71 @@ struct DevoirsView: View {
     }
 }
 
-/// Un devoir : matière, titre, avancement. Appui long pour le marquer comme fait.
+/// Un devoir dans la couleur de sa matière, avec « Terminer » et l'accès à Claude.
 struct CarteDevoir: View {
     @Environment(DevoirsStore.self) private var store
     let devoir: Devoir
-    /// false sur l'accueil : le rythme conseillé remplace les pastilles.
-    let detaillee: Bool
+    /// false sur l'accueil : sans les boutons.
+    var actions = true
+    @State private var claudeOuvert = false
 
-    private var sousTitre: String {
-        if detaillee { return devoir.matiere }
-        let rythme = devoir.minutesParJour.map { "\(Format.duree($0)) par jour" } ?? devoir.dureeTexte
-        return Format.jour(devoir.echeance) + " · " + rythme
+    private var detail: String {
+        var parties: [String] = []
+        if let e = store.progression(devoir) {
+            parties.append("\(e.faites) étape\(e.faites > 1 ? "s" : "") sur \(e.total)")
+        } else {
+            parties.append(devoir.statut.texte)
+        }
+        parties.append(actions ? devoir.dureeTexte : devoir.minutesParJour.map { "\(Format.duree($0)) par jour" } ?? devoir.dureeTexte)
+        return parties.joined(separator: " · ")
     }
 
     var body: some View {
-        NavigationLink(value: devoir) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
-                    TuileIcone(code: devoir.matierePronote, taille: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(devoir.titre).font(.headline).multilineTextAlignment(.leading).lineLimit(3)
-                        Text(sousTitre).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    if let etapes = store.progression(devoir) {
-                        Anneau(faites: etapes.faites, total: etapes.total, couleur: .blue)
-                    }
-                }
-                if detaillee {
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink(value: devoir) {
+                VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 8) {
-                        Pastille(texte: devoir.dureeTexte)
-                        Pastille(texte: devoir.statut.texte)
+                        Text(Matiere.emoji(devoir.matierePronote)).font(.title3).accessibilityHidden(true)
+                        Text(devoir.matiere).foregroundStyle(Matiere.encre(devoir.matierePronote))
+                        Spacer(minLength: 8)
+                        Text(devoir.texteJoursRestants)
+                    }
+                    .font(.subheadline.weight(.heavy))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(devoir.titre).font(.headline.weight(.heavy)).multilineTextAlignment(.leading)
+                        Text(detail).font(.subheadline.weight(.semibold))
                     }
                 }
+                .contentShape(.rect)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28, style: .continuous))
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            if actions {
+                HStack {
+                    Button { claudeOuvert = true } label: {
+                        Label("Claude", systemImage: "sparkles")
+                            .font(.subheadline.weight(.heavy))
+                            .foregroundStyle(Color.claude)
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    Spacer()
+                    Button { Task { await store.marquer(devoir, fait: true) } } label: {
+                        Label("Terminer", systemImage: "checkmark")
+                            .font(.subheadline.weight(.heavy))
+                            .foregroundStyle(Matiere.encre(devoir.matierePronote))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .overlay { Capsule().strokeBorder(Matiere.encre(devoir.matierePronote), lineWidth: 1.5) }
+                            .contentShape(.capsule)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Marquer comme fait", systemImage: "checkmark") { Task { await store.marquer(devoir, fait: true) } }
-            Button("Commencer une session", systemImage: "play.fill") { Task { await store.commencer(devoir) } }
-        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .pastel(devoir.matierePronote, rayon: 24)
+        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir).fontDesign(.rounded) }
     }
 }
 
