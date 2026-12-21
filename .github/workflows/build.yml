@@ -38,7 +38,8 @@ jobs:
             SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
-          test -d build/Release-iphoneos/Devoirs.app
+          grep -q "BUILD SUCCEEDED" build.log
+          test -x build/Release-iphoneos/Devoirs.app/Devoirs
 
       - name: Signaler les erreurs de compilation
         if: failure()
@@ -59,6 +60,9 @@ jobs:
           ls Payload/Devoirs.app/PlugIns Payload/Devoirs.app/Watch || true
           zip -qry Devoirs.ipa Payload
           ls -lh Devoirs.ipa
+          contenu=$(cd Payload/Devoirs.app && find . -perm -u+x -type f -size +20k | sort | tr '\n' ' ')
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/Devoirs.app/Info.plist)
+          echo "::notice::IPA version $version, $(du -k Devoirs.ipa | cut -f1) Ko, programmes : $contenu"
 
       - uses: actions/upload-artifact@v4
         with:
