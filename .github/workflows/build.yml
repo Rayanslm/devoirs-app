@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel  # mêmes versions de Xcode que macos-26, dont les machines manquent souvent
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
