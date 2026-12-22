@@ -9,6 +9,7 @@ struct DevoirDetailView: View {
     @State private var claudeOuvert = false
     @State private var revisionOuverte = false
     @State private var focusOuvert = false
+    @State private var ressourceOuverte: RessourceDevoir?
 
     init(devoir: Devoir) { initial = devoir }
 
@@ -17,14 +18,18 @@ struct DevoirDetailView: View {
 
     private var sessionEnCours: Bool { store.session?.attributes.devoirKey == devoir.key }
 
-    private var liens: [URL] {
-        devoir.consigne.split(whereSeparator: { $0 == " " || $0 == "\n" })
-            .compactMap { mot in mot.hasPrefix("http") ? URL(string: String(mot)) : nil }
+    private var ressources: [RessourceDevoir] {
+        RessourceDevoir.extraire(de: devoir)
     }
 
     private var consigneSansLiens: String {
-        devoir.consigne.split(separator: " ").filter { !$0.hasPrefix("http") }.joined(separator: " ")
-            .trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
+        var texte = devoir.consigne
+        for u in RessourceDevoir.urlsDansTexte(texte) {
+            texte = texte.replacingOccurrences(of: u.absoluteString, with: "")
+        }
+        return texte
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ·\n"))
     }
 
     var body: some View {
@@ -53,6 +58,16 @@ struct DevoirDetailView: View {
                 ShareLink(item: "\(devoir.matiere) — \(devoir.titre)\n\n\(devoir.brouillonMarkdown ?? devoir.resume)")
             }
         }
+        .sheet(item: $ressourceOuverte) { r in
+            VisionneuseRessourceSheet(ressource: r, devoir: devoir)
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            if let s = url.scheme?.lowercased(), s == "http" || s == "https" {
+                ressourceOuverte = RessourceDevoir.depuisURL(url)
+                return .handled
+            }
+            return .systemAction
+        })
     }
 
     @ViewBuilder
@@ -109,15 +124,23 @@ struct DevoirDetailView: View {
                 contexte: ContexteClaude.devoir(devoir, store: store)
             )
         }
+        if !ressources.isEmpty {
+            Section2(titre: "Documents & liens") {
+                VStack(spacing: 10) {
+                    ForEach(ressources) { r in
+                        LigneRessourceDevoir(ressource: r) {
+                            ressourceOuverte = r
+                        }
+                    }
+                }
+            }
+        }
         Section2(titre: "Consigne PRONOTE") {
             VStack(alignment: .leading, spacing: 10) {
-                if !consigneSansLiens.isEmpty { Text(consigneSansLiens).lectureAeree() }
-                ForEach(liens, id: \.self) { lien in
-                    Link(destination: lien) {
-                        Label(lien.host()?.replacingOccurrences(of: "www.", with: "") ?? "Ouvrir le lien",
-                              systemImage: "arrow.up.right.square")
-                            .font(.subheadline.weight(.semibold))
-                    }
+                if !consigneSansLiens.isEmpty {
+                    Text(consigneSansLiens).lectureAeree()
+                } else if !ressources.isEmpty {
+                    Text("Consulte les documents et liens ci-dessus.").foregroundStyle(.secondary)
                 }
             }
         }
@@ -144,11 +167,14 @@ struct DevoirDetailView: View {
             Text("Le brouillon apparaîtra ici après l'analyse.").foregroundStyle(.secondary)
         }
         if !devoir.sources.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Sources consultées").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Sources & pièces jointes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(devoir.sources, id: \.self) { s in
                     if let u = URL(string: s) {
-                        Link(u.host() ?? s, destination: u).font(.caption)
+                        let r = RessourceDevoir.depuisURL(u)
+                        LigneRessourceDevoir(ressource: r) {
+                            ressourceOuverte = r
+                        }
                     }
                 }
             }

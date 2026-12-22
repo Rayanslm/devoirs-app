@@ -8,6 +8,16 @@ struct DevoirsResponse: Codable {
     let devoirs: [Devoir]
 }
 
+/// Pièce jointe (PDF, fichier ou lien) attachée par un professeur dans PRONOTE.
+struct PieceJointe: Codable, Identifiable, Hashable {
+    let nom: String
+    let url: String
+    let type: String?           // "lien" ou "fichier"
+
+    var id: String { url }
+    var estLien: Bool { (type ?? "").lowercased() == "lien" }
+}
+
 struct Devoir: Codable, Identifiable, Hashable {
     let id: String              // « #DEV-xxxxxxxx », sert aussi à retrouver le rappel
     let key: String
@@ -28,6 +38,7 @@ struct Devoir: Codable, Identifiable, Hashable {
     let url: String
     let brouillonMarkdown: String?
     let alias: [String]?        // identifiants des doublons PRONOTE fusionnés dans ce devoir
+    let piecesJointes: [PieceJointe]?
 }
 
 extension Devoir {
@@ -136,12 +147,12 @@ extension Devoir {
                titre: "Recueil de poésie Baudelaire", pourLe: "2027-01-04", consigne: "Faire le recueil de poésie",
                fait: false, analyse: true, minutes: 150, categorie: "LONG", faisable: true,
                resume: "Construire un recueil avec 4 poèmes, une préface et un poème personnel.",
-               raisonNonFaisable: "", brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil),
+               raisonNonFaisable: "", brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil, piecesJointes: nil),
         Devoir(id: "#DEV-exemple2", key: "exemple2", matiere: "Maths", matierePronote: "MATHEMATIQUES",
                titre: "Exercices 12 à 15 p. 84", pourLe: "2027-01-05", consigne: "Ex 12 à 15 p 84",
                fait: false, analyse: true, minutes: 30, categorie: "MOYEN", faisable: true,
                resume: "Quatre exercices sur les fonctions affines.", raisonNonFaisable: "",
-               brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil),
+               brouillonHTML: nil, sources: [], url: "", brouillonMarkdown: nil, alias: nil, piecesJointes: nil),
     ]
 }
 
