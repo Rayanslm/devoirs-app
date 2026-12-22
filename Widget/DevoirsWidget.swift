@@ -347,7 +347,7 @@ struct CoursProvider: TimelineProvider {
 
     private func construireEntree(a date: Date, depuis snap: WidgetSnapshot?) -> CoursEntry {
         guard let snap, !snap.cours.isEmpty else {
-            return CoursEntry(date: date, jour: nil, cours: [], synchronise: snap != nil && !snap.periode.isEmpty)
+            return CoursEntry(date: date, jour: nil, cours: [], synchronise: !(snap?.periode.isEmpty ?? true))
         }
         if let duJour = snap.coursDuProchainJour(a: date) {
             return CoursEntry(date: date, jour: duJour.jour, cours: duJour.cours, synchronise: true)
