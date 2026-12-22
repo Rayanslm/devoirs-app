@@ -43,10 +43,24 @@ struct CoursView: View {
         return jour != defaut
     }
 
+    private var sousTitreJour: String {
+        guard let jour else { return "" }
+        let dateTexte = Format.jourComplet(jour).capitalized
+        let cal = Calendar.current
+        if cal.isDateInToday(jour) {
+            return "Aujourd'hui · \(dateTexte)"
+        } else if cal.isDateInTomorrow(jour) {
+            return "Demain · \(dateTexte)"
+        } else if cal.isDateInYesterday(jour) {
+            return "Hier · \(dateTexte)"
+        }
+        return dateTexte
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     EtatPronote()
 
                     if let actif = jour {
@@ -59,7 +73,7 @@ struct CoursView: View {
                                 systemImage: "calendar",
                                 description: Text("Rien de prévu pour cette journée.")
                             )
-                            .padding(.top, 24)
+                            .padding(.top, 28)
                         } else {
                             ListeCours(cours: coursDuJour)
                                 .id(actif)
@@ -71,18 +85,18 @@ struct CoursView: View {
                             systemImage: "calendar",
                             description: Text("Rien de prévu dans les trois prochaines semaines.")
                         )
-                        .padding(.top, 28)
+                        .padding(.top, 32)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 6)
                 .padding(.bottom, 28)
             }
             .simultaneousGesture(gesteChangementJour)
             .refreshable { await pronote.actualiser() }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Cours")
-            .navigationSubtitle(jour.map { Format.jourComplet($0).capitalized } ?? "")
+            .navigationSubtitle(sousTitreJour)
             .toolbar {
                 if peutRevenirParDefaut, let defaut = jourParDefaut {
                     ToolbarItem(placement: .topBarLeading) {
@@ -132,49 +146,68 @@ struct CoursView: View {
         }
     }
 
+    private func libelleMoisSemaine(_ date: Date) -> String {
+        let mois = date.formatted(.dateTime.month(.wide).locale(Locale(identifier: "fr_FR"))).capitalized
+        let semaine = Calendar(identifier: .iso8601).component(.weekOfYear, from: date)
+        return "\(mois) · S\(semaine)"
+    }
+
     private func bandeJours(_ actif: Date) -> some View {
-        let nbActifs = pronote.cours(le: actif).filter { !$0.annule }.count
+        let coursDuJour = pronote.cours(le: actif)
+        let nbActifs = coursDuJour.filter { !$0.annule }.count
+        let nbAnnules = coursDuJour.count - nbActifs
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 10) {
             HStack(spacing: 8) {
-                Button {
-                    allerAuJour(decalage: -1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.footnote.weight(.semibold))
-                        .frame(width: 28, height: 28)
-                        .background(Color(.tertiarySystemFill), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(peutAllerPrecedent ? Color.primary : Color(.quaternaryLabel))
-                .disabled(!peutAllerPrecedent)
-                .accessibilityLabel("Jour précédent")
+                Text(libelleMoisSemaine(actif))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
 
                 Spacer(minLength: 4)
 
-                Text(nbActifs == 0 ? "Aucun cours" : (nbActifs == 1 ? "1 cours" : "\(nbActifs) cours"))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(.tertiarySystemFill), in: .capsule)
-
-                Spacer(minLength: 4)
-
-                Button {
-                    allerAuJour(decalage: 1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .frame(width: 28, height: 28)
-                        .background(Color(.tertiarySystemFill), in: .circle)
+                HStack(spacing: 5) {
+                    Text(nbActifs == 0 ? "Libre" : (nbActifs == 1 ? "1 cours" : "\(nbActifs) cours"))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    if nbAnnules > 0 {
+                        Text("· \(nbAnnules) annulé\(nbAnnules > 1 ? "s" : "")")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Palette.danger)
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(peutAllerSuivant ? Color.primary : Color(.quaternaryLabel))
-                .disabled(!peutAllerSuivant)
-                .accessibilityLabel("Jour suivant")
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color(.tertiarySystemFill), in: .capsule)
+
+                HStack(spacing: 4) {
+                    Button {
+                        allerAuJour(decalage: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .background(Color(.tertiarySystemFill), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(peutAllerPrecedent ? Color.primary : Color(.quaternaryLabel))
+                    .disabled(!peutAllerPrecedent)
+                    .accessibilityLabel("Jour précédent")
+
+                    Button {
+                        allerAuJour(decalage: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                            .background(Color(.tertiarySystemFill), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(peutAllerSuivant ? Color.primary : Color(.quaternaryLabel))
+                    .disabled(!peutAllerSuivant)
+                    .accessibilityLabel("Jour suivant")
+                }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
 
             if horizontalSizeClass == .regular && jours.count <= 10 {
                 HStack(spacing: 8) {
@@ -204,10 +237,10 @@ struct CoursView: View {
                 }
             }
         }
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18, style: .continuous))
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(Color(.separator).opacity(0.22), lineWidth: 0.5)
         }
     }
@@ -244,7 +277,7 @@ struct CoursView: View {
                     .frame(width: 4, height: 4)
             }
             .frame(width: largeur)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -254,7 +287,7 @@ struct CoursView: View {
     }
 }
 
-/// Cours de la journée, avec les pauses entre deux cours.
+/// Cours de la journée, avec les pauses et créneaux libres entre deux cours.
 struct ListeCours: View {
     let cours: [Cours]
     var pauses = true
@@ -263,48 +296,93 @@ struct ListeCours: View {
         TimelineView(.everyMinute) { temps in
             VStack(spacing: 10) {
                 ForEach(Array(cours.enumerated()), id: \.element.id) { i, c in
-                    if pauses, let trou = pause(avant: i) { LignePause(debut: trou.debut, minutes: trou.minutes) }
-                    LigneCours(cours: c, enCours: !c.annule && c.dateDebut <= temps.date && temps.date < c.dateFin, maintenant: temps.date)
+                    if pauses, let trou = pause(avant: i) {
+                        LignePause(debut: trou.debut, fin: trou.fin, minutes: trou.minutes)
+                    }
+                    LigneCours(
+                        cours: c,
+                        enCours: !c.annule && c.dateDebut <= temps.date && temps.date < c.dateFin,
+                        maintenant: temps.date
+                    )
                 }
             }
         }
     }
 
     /// Trou d'au moins 30 minutes avant le cours i.
-    private func pause(avant i: Int) -> (debut: Date, minutes: Int)? {
+    private func pause(avant i: Int) -> (debut: Date, fin: Date, minutes: Int)? {
         guard let fin = cours[..<i].map(\.dateFin).max() else { return nil }
-        let minutes = Int(cours[i].dateDebut.timeIntervalSince(fin) / 60)
-        return minutes >= 30 ? (fin, minutes) : nil
+        let debutSuivant = cours[i].dateDebut
+        let minutes = Int(debutSuivant.timeIntervalSince(fin) / 60)
+        return minutes >= 30 ? (fin, debutSuivant, minutes) : nil
     }
 }
 
+/// Séparateur de pause ou permanence inspiré de Papillon, aligné avec la colonne horaire.
 struct LignePause: View {
     let debut: Date
+    let fin: Date
     let minutes: Int
 
-    private var midi: Bool { (11...13).contains(Calendar.current.component(.hour, from: debut)) }
+    private var heureDebut: Int {
+        Calendar.current.component(.hour, from: debut)
+    }
+
+    private var icone: String {
+        if heureDebut < 11 { return "sunrise.fill" }
+        if (11...13).contains(heureDebut) { return "fork.knife" }
+        return minutes >= 50 ? "book.closed.fill" : "cup.and.saucer.fill"
+    }
+
+    private var libelle: String {
+        if heureDebut < 11 { return "Pause du matin" }
+        if (11...13).contains(heureDebut) { return "Pause déjeuner" }
+        return minutes >= 50 ? "Permanence" : "Pause"
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: midi ? "fork.knife" : "cup.and.saucer")
-                .font(.caption)
-            Text(midi ? "Pause déjeuner" : "Pause")
-            Spacer()
-            Text(Format.duree(minutes))
-                .monospacedDigit()
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .center, spacing: 2) {
+                Text(Format.heure(debut))
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                Text(Format.heure(fin))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.quaternary)
+            }
+            .frame(width: 50)
+
+            HStack(spacing: 8) {
+                Image(systemName: icone)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(libelle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(Format.duree(minutes))
+                    .font(.footnote.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(.secondarySystemGroupedBackground), in: .capsule)
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color(.separator).opacity(0.22), lineWidth: 0.5)
+            }
         }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 12, style: .continuous))
-        .padding(.leading, 58)
+        .accessibilityElement(children: .combine)
     }
 }
 
+/// Carte de cours inspirée de Papillon : colonne horaire à gauche, surface teintée avec barre de matière,
+/// badges compacts salle/prof/statut, progression en direct et encart dédié pour les cours annulés.
 struct LigneCours: View {
     @Environment(PronoteStore.self) private var pronote
     @Environment(DevoirsStore.self) private var store
+    @Environment(\.colorScheme) private var mode
     let cours: Cours
     let enCours: Bool
     var maintenant: Date = .now
@@ -315,70 +393,136 @@ struct LigneCours: View {
 
     private var estEpingle: Bool { pronote.coursEpingleId == cours.id }
 
-    private var duree: String {
-        let total = Format.duree(Int(cours.dateFin.timeIntervalSince(cours.dateDebut) / 60))
-        var parties: [String] = []
+    private var progression: Double {
+        let total = cours.dateFin.timeIntervalSince(cours.dateDebut)
+        guard total > 0 else { return 0 }
+        let ecoule = maintenant.timeIntervalSince(cours.dateDebut)
+        return min(max(ecoule / total, 0), 1)
+    }
+
+    private var libelleDuree: String {
         if enCours {
             let restant = max(1, Int(cours.dateFin.timeIntervalSince(maintenant) / 60))
-            parties.append("Reste \(Format.duree(restant))")
-        } else {
-            parties.append(total)
+            return "Reste \(Format.duree(restant))"
         }
-        if !cours.statut.isEmpty { parties.append(cours.statut) }
-        return parties.joined(separator: " · ")
+        let total = max(1, Int(cours.dateFin.timeIntervalSince(cours.dateDebut) / 60))
+        return Format.duree(total)
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .trailing, spacing: 2) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .center, spacing: 3) {
                 Text(Format.heure(cours.dateDebut))
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(enCours ? Matiere.encre(cours.code) : .primary)
+                    .foregroundStyle(enCours ? Matiere.encre(cours.code) : (cours.annule ? .secondary : .primary))
                 Text(Format.heure(cours.dateFin))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(cours.annule ? .tertiary : .secondary)
             }
-            .frame(width: 48, alignment: .trailing)
-            if cours.annule { annule } else { carte }
+            .frame(width: 50)
+
+            if cours.annule {
+                carteAnnulee
+            } else {
+                carteActive
+            }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var carte: some View {
+    private var carteActive: some View {
         let accent = Matiere.encre(cours.code)
-        return HStack(spacing: 12) {
+        let teinte = Matiere.couleur(cours.code)
+        let forme = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        return HStack(spacing: 11) {
             Capsule()
                 .fill(accent)
-                .frame(width: 3.5)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+                .frame(width: 5)
+
+            VStack(alignment: .leading, spacing: 6) {
+                // Titre de la matière + indicateur Maintenant
+                HStack(alignment: .center, spacing: 7) {
+                    Image(systemName: Matiere.symbole(cours.code))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 22, height: 22)
+                        .background(accent.opacity(mode == .dark ? 0.22 : 0.14), in: .circle)
+
                     Text(cours.matiere)
                         .font(.headline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .foregroundStyle(accent)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
                     Spacer(minLength: 4)
+
                     if enCours {
-                        PastilleEnCours(couleur: accent)
+                        HStack(spacing: 5) {
+                            PastilleEnCours(couleur: accent)
+                            Text("Maintenant")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(accent)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color(.systemBackground).opacity(mode == .dark ? 0.55 : 0.85), in: .capsule)
                     }
                 }
+
+                // Salle | Professeur (séparateur vertical façon Papillon)
                 if !(cours.salle.isEmpty && cours.prof.isEmpty) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 0) {
                         if !cours.salle.isEmpty {
-                            Label(cours.salle, systemImage: "mappin.and.ellipse")
+                            HStack(spacing: 4) {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.caption.weight(.semibold))
+                                Text(cours.salle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(accent.opacity(0.92))
+                            .layoutPriority(1)
                         }
+
+                        if !cours.salle.isEmpty && !cours.prof.isEmpty {
+                            Capsule()
+                                .fill(accent.opacity(0.35))
+                                .frame(width: 2, height: 14)
+                                .padding(.horizontal, 8)
+                        }
+
                         if !cours.prof.isEmpty {
-                            Label(cours.prof, systemImage: "person")
+                            HStack(spacing: 4) {
+                                Image(systemName: "person.fill")
+                                    .font(.caption.weight(.medium))
+                                Text(cours.prof)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(accent.opacity(0.82))
                         }
+
+                        Spacer(minLength: 0)
                     }
-                    .labelStyle(.titleAndIcon)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
                 }
-                HStack(spacing: 8) {
-                    Text(duree)
+
+                // Statut (pilule contrastée) + durée + action Écran verrouillé
+                HStack(spacing: 7) {
+                    if !cours.statut.isEmpty {
+                        Text(cours.statut)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(Color(.systemBackground).opacity(mode == .dark ? 0.65 : 0.90), in: .capsule)
+                    }
+
+                    Text(libelleDuree)
                         .font(.footnote.weight(.medium).monospacedDigit())
-                        .foregroundStyle(enCours ? accent : .secondary)
+                        .foregroundStyle(accent.opacity(enCours ? 0.95 : 0.72))
+
                     if enCours || imminent {
                         Spacer(minLength: 4)
                         Button {
@@ -391,53 +535,124 @@ struct LigneCours: View {
                                 }
                             }
                         } label: {
-                            Label(estEpingle ? "Épinglé" : "Écran verrouillé",
-                                  systemImage: estEpingle ? "pin.fill" : "pin")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(estEpingle ? accent.opacity(0.18) : Color(.tertiarySystemFill), in: .capsule)
-                                .foregroundStyle(estEpingle ? accent : Color.secondary)
+                            Label(
+                                estEpingle ? "Épinglé" : "Écran verrouillé",
+                                systemImage: estEpingle ? "pin.fill" : "pin"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                estEpingle
+                                    ? accent.opacity(mode == .dark ? 0.30 : 0.20)
+                                    : Color(.systemBackground).opacity(mode == .dark ? 0.55 : 0.80),
+                                in: .capsule
+                            )
+                            .foregroundStyle(estEpingle ? accent : Color.secondary)
                         }
                         .buttonStyle(.plain)
                     }
+                }
+
+                // Barre de progression en direct quand le cours est en cours
+                if enCours {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(accent.opacity(mode == .dark ? 0.24 : 0.16))
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(6, geo.size.width * progression))
+                        }
+                    }
+                    .frame(height: 4)
+                    .padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+        .background {
+            ZStack {
+                forme.fill(Color(.secondarySystemGroupedBackground))
+                forme.fill(
+                    LinearGradient(
+                        colors: mode == .dark
+                            ? [teinte.opacity(0.26), teinte.opacity(0.14)]
+                            : [teinte.opacity(0.10), teinte.opacity(0.20)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(enCours ? accent.opacity(0.65) : Color(.separator).opacity(0.22), lineWidth: enCours ? 1.5 : 0.5)
+            forme.strokeBorder(
+                accent.opacity(enCours ? 0.70 : (mode == .dark ? 0.32 : 0.22)),
+                lineWidth: enCours ? 1.5 : 0.8
+            )
         }
     }
 
-    private var annule: some View {
-        HStack(spacing: 12) {
-            Capsule()
-                .fill(Palette.danger.opacity(0.75))
-                .frame(width: 3.5)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(cours.statut.isEmpty ? "Cours annulé" : cours.statut)
-                    .font(.subheadline.weight(.semibold))
+    private var carteAnnulee: some View {
+        let formeExterne = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let formeInterne = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            // Bandeau d'alerte façon Papillon
+            HStack(spacing: 6) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.danger)
-                Text(cours.matiere)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .strikethrough()
+                Text(cours.statut.isEmpty ? "Cours annulé" : cours.statut)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.danger)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+
+            // Carte interne atténuée avec la matière barrée
+            HStack(spacing: 11) {
+                Capsule()
+                    .fill(Color(.tertiaryLabel))
+                    .frame(width: 5)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(cours.matiere)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .strikethrough(true, color: .secondary)
+                        .lineLimit(1)
+
+                    if !(cours.salle.isEmpty && cours.prof.isEmpty) {
+                        HStack(spacing: 8) {
+                            if !cours.salle.isEmpty {
+                                Label(cours.salle, systemImage: "mappin.and.ellipse")
+                            }
+                            if !cours.prof.isEmpty {
+                                Label(cours.prof, systemImage: "person")
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Color(.secondarySystemGroupedBackground), in: formeInterne)
+            .padding(3)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+        .background(Palette.danger.opacity(mode == .dark ? 0.22 : 0.13), in: formeExterne)
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Palette.danger.opacity(0.25), lineWidth: 0.75)
+            formeExterne.strokeBorder(Palette.danger.opacity(mode == .dark ? 0.40 : 0.28), lineWidth: 0.8)
         }
     }
 }
