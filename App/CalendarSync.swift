@@ -7,15 +7,27 @@ enum CalendarSyncError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .refuse:
-            return "Accès à Calendrier refusé. Autorise-le dans Réglages › Apps › Mon Pronote › Calendriers."
+            return "Accès à Calendrier refusé. Autorise-le dans Réglages › Apps › Scolar › Calendriers."
         case .aucuneSource:
-            return "Impossible de créer le calendrier (aucun compte Calendrier trouvé)."
+            return "Aucun calendrier modifiable trouvé sur cet iPhone."
         }
     }
 }
 
-/// Synchronise les cours PRONOTE dans un calendrier dédié.
-/// Chaque événement porte l'identifiant « #COURS-<id> » à la fin de ses notes pour éviter les doublons.
+/// Option affichée dans Réglages pour choisir un calendrier cible.
+struct OptionCalendrier: Identifiable, Hashable {
+    let id: String
+    let titre: String
+    let source: String
+
+    var libelle: String {
+        source.isEmpty ? titre : "\(titre) (\(source))"
+    }
+}
+
+/// Synchronise les cours PRONOTE dans un calendrier dédié ou existant.
+/// Chaque événement porte l'identifiant « #COURS-<id> » à la fin de ses notes pour éviter les doublons
+/// et ne jamais toucher aux événements personnels de l'utilisateur.
 @MainActor
 final class CalendarSync {
     static let shared = CalendarSync()
@@ -26,17 +38,32 @@ final class CalendarSync {
         var crees = 0
         var modifies = 0
         var supprimes = 0
+        var nomCalendrier = ""
     }
 
-    func synchroniser(_ cours: [Cours], nomCalendrier: String) async throws -> Bilan {
+    /// Liste les calendriers modifiables de l'iPhone. Ne demande pas la permission si `demanderAcces` est faux.
+    func calendriersModifiables(demanderAcces: Bool = false) async -> [OptionCalendrier] {
+        let statut = EKEventStore.authorizationStatus(for: .event)
+        if statut != .fullAccess {
+            guard demanderAcces, (try? await store.requestFullAccessToEvents()) == true else {
+                return []
+            }
+        }
+        return store.calendars(for: .event)
+            .filter(\.allowsContentModifications)
+            .sorted { ($0.source.title, $0.title) < ($1.source.title, $1.title) }
+            .map { OptionCalendrier(id: $0.calendarIdentifier, titre: $0.title, source: $0.source.title) }
+    }
+
+    func synchroniser(_ cours: [Cours], nomCalendrier: String, identifiantCalendrier: String = "") async throws -> Bilan {
         guard try await store.requestFullAccessToEvents() else { throw CalendarSyncError.refuse }
         let nom = nomCalendrier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cal = try calendrier(nomme: nom.isEmpty ? "Cours" : nom)
+        let cal = try calendrier(nomme: nom.isEmpty ? "Cours" : nom, identifiant: identifiantCalendrier)
 
         let valides = cours.filter { $0.dateDebut > .distantPast && $0.dateFin > $0.dateDebut }
         guard let premier = valides.map(\.dateDebut).min(),
               let dernier = valides.map(\.dateFin).max() else {
-            return Bilan()
+            return Bilan(nomCalendrier: cal.title)
         }
 
         let debutFenetre = Calendar.current.startOfDay(for: premier)
@@ -51,7 +78,7 @@ final class CalendarSync {
             }
         }
 
-        var bilan = Bilan()
+        var bilan = Bilan(nomCalendrier: cal.title)
         var clesActives = Set<String>()
 
         for c in valides {
@@ -121,20 +148,61 @@ final class CalendarSync {
         return id.isEmpty ? nil : id
     }
 
-    private func calendrier(nomme nom: String) throws -> EKCalendar {
-        if let existant = store.calendars(for: .event).first(where: { $0.title == nom && $0.allowsContentModifications }) {
+    private func calendrier(nomme nom: String, identifiant: String) throws -> EKCalendar {
+        // 1. Calendrier explicitement choisi par l'utilisateur dans Réglages
+        if !identifiant.isEmpty,
+           let choisi = store.calendar(withIdentifier: identifiant),
+           choisi.allowsContentModifications {
+            return choisi
+        }
+
+        let modifiables = store.calendars(for: .event).filter(\.allowsContentModifications)
+
+        // 2. Calendrier existant portant déjà le nom souhaité
+        if let existant = modifiables.first(where: { $0.title.localizedCaseInsensitiveCompare(nom) == .orderedSame }) {
             return existant
         }
-        let nouveau = EKCalendar(for: .event, eventStore: store)
-        nouveau.title = nom
-        nouveau.cgColor = CGColor(red: 0.23, green: 0.35, blue: 0.85, alpha: 1)
-        guard let source = store.defaultCalendarForNewEvents?.source
-                ?? store.sources.first(where: { $0.sourceType == .calDAV })
-                ?? store.sources.first(where: { $0.sourceType == .local }) else {
-            throw CalendarSyncError.aucuneSource
+
+        // 3. Essayer de créer le calendrier dédié sur les comptes qui l'autorisent (iCloud > local > autres CalDAV)
+        var candidates: [EKSource] = []
+        var vus = Set<String>()
+        func ajouter(_ sources: [EKSource]) {
+            for s in sources where s.sourceType != .subscribed && s.sourceType != .birthdays {
+                if vus.insert(s.sourceIdentifier).inserted {
+                    candidates.append(s)
+                }
+            }
         }
-        nouveau.source = source
-        try store.saveCalendar(nouveau, commit: true)
-        return nouveau
+        ajouter(store.sources.filter { $0.sourceType == .calDAV && $0.title.localizedCaseInsensitiveContains("icloud") })
+        ajouter(store.sources.filter { $0.sourceType == .local })
+        ajouter(store.sources.filter { $0.sourceType == .calDAV })
+        if let defaut = store.defaultCalendarForNewEvents?.source {
+            ajouter([defaut])
+        }
+        ajouter(store.sources)
+
+        for source in candidates {
+            let nouveau = EKCalendar(for: .event, eventStore: store)
+            nouveau.title = nom
+            nouveau.cgColor = CGColor(red: 0.23, green: 0.35, blue: 0.85, alpha: 1)
+            nouveau.source = source
+            do {
+                try store.saveCalendar(nouveau, commit: true)
+                return nouveau
+            } catch {
+                // Certains comptes (Google, Exchange) refusent la création de calendriers : on tente le suivant.
+                continue
+            }
+        }
+
+        // 4. Repli sûr : calendrier par défaut modifiable (ou premier modifiable).
+        // Les événements sont balisés #COURS-<id>, donc les événements personnels ne sont jamais touchés.
+        if let defaut = store.defaultCalendarForNewEvents, defaut.allowsContentModifications {
+            return defaut
+        }
+        if let premier = modifiables.first {
+            return premier
+        }
+        throw CalendarSyncError.aucuneSource
     }
 }

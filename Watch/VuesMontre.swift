@@ -6,8 +6,14 @@ struct ListeMontre: View {
     var body: some View {
         NavigationStack {
             List {
+                if let c = store.prochainCours {
+                    Section("Prochain cours") {
+                        CarteProchainCoursMontre(cours: c)
+                    }
+                }
+
                 if store.devoirs.isEmpty {
-                    Text(store.chargement ? "Chargement…" : "Aucun devoir. Ouvre Devoirs sur l'iPhone.")
+                    Text(store.chargement ? "Chargement…" : "Aucun devoir. Ouvre Scolar sur l'iPhone.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
@@ -28,10 +34,71 @@ struct ListeMontre: View {
                     }
                 }
             }
-            .navigationTitle("Devoirs")
+            .navigationTitle("Scolar")
             .navigationDestination(for: Devoir.self) { DetailMontre(devoir: $0) }
         }
         .task { await store.actualiser() }
+    }
+}
+
+struct CarteProchainCoursMontre: View {
+    let cours: WidgetCours
+
+    private static let fr = Locale(identifier: "fr_FR")
+
+    private var enCours: Bool {
+        let now = Date.now
+        return cours.debut <= now && cours.fin > now && !cours.annule
+    }
+
+    private var horaire: String {
+        let d = cours.debut.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Self.fr))
+        let f = cours.fin.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Self.fr))
+        return "\(d)–\(f)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                if cours.annule {
+                    Label("Annulé", systemImage: "xmark.circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.red)
+                } else if enCours {
+                    Label("En cours", systemImage: "circle.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.green)
+                } else {
+                    Text(Format.jourCourt(cours.debut))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(horaire)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(cours.matiere)
+                .font(.headline)
+                .strikethrough(cours.annule)
+                .lineLimit(2)
+
+            HStack(spacing: 6) {
+                if !cours.salle.isEmpty {
+                    Label(cours.salle, systemImage: "mappin.and.ellipse")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
+                if !cours.prof.isEmpty {
+                    Text(cours.prof)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

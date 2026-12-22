@@ -27,7 +27,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Mon Pronote
+        CFBundleDisplayName: Scolar
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.education
@@ -52,11 +52,11 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.rayanslm.devoirs.refresh]
-        NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes notes, tes cours et tes devoirs.
-        NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
-        NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
-        NSCalendarsFullAccessUsageDescription: Mon Pronote synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
-        NSCalendarsUsageDescription: Mon Pronote synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
+        NSLocalNetworkUsageDescription: Scolar se connecte au mini-PC de la maison pour récupérer tes notes, tes cours et tes devoirs.
+        NSRemindersFullAccessUsageDescription: Scolar crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
+        NSRemindersUsageDescription: Scolar crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
+        NSCalendarsFullAccessUsageDescription: Scolar synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
+        NSCalendarsUsageDescription: Scolar synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
     entitlements:
       path: App/Devoirs.entitlements
       properties:
@@ -82,7 +82,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: Mon Pronote
+        CFBundleDisplayName: Scolar
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -113,7 +113,7 @@ targets:
     info:
       path: Watch/Info.plist
       properties:
-        CFBundleDisplayName: Devoirs
+        CFBundleDisplayName: Scolar
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true

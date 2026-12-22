@@ -155,7 +155,7 @@ final class DevoirsStore {
     func commencer(_ devoir: Devoir) async {
         await terminerSession()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            afficher("Active les Activités en direct dans Réglages › Devoirs")
+            afficher("Active les Activités en direct dans Réglages › Scolar")
             return
         }
         let minutes = max(devoir.minutes ?? 30, 5)

@@ -6,11 +6,15 @@ import UIKit
 
 /// Notifications locales de l'app (pas de serveur push : compte Apple gratuit).
 /// - « Nouveau devoir » dès qu'un devoir analysé apparaît, avec l'état du brouillon ;
-/// - rappel la veille du rendu à 18 h.
+/// - rappel la veille du rendu à 18 h ;
+/// - « Nouvelle note » dès qu'une note est publiée ;
+/// - « Cours annulé / Prof absent » et « Changement de cours » (salle, horaire, statut).
 enum Notifs {
     static var centre: UNUserNotificationCenter { .current() }
     static var nouveauxActives: Bool { UserDefaults.standard.object(forKey: "notifNouveaux") as? Bool ?? true }
     static var veilleActive: Bool { UserDefaults.standard.object(forKey: "notifVeille") as? Bool ?? true }
+    static var notesActives: Bool { UserDefaults.standard.object(forKey: "notifNotes") as? Bool ?? true }
+    static var coursActifs: Bool { UserDefaults.standard.object(forKey: "notifCours") as? Bool ?? true }
 
     static func demanderAutorisation() async {
         _ = try? await centre.requestAuthorization(options: [.alert, .sound, .badge])
@@ -56,6 +60,126 @@ enum Notifs {
         }
     }
 
+    /// Prévient des nouvelles notes publiées dans PRONOTE. Au tout premier passage, tout est marqué comme vu.
+    static func signalerNouvellesNotes(_ notes: [Note]) async {
+        let defaults = UserDefaults.standard
+        var vues = Set(defaults.stringArray(forKey: "notesNotifiees") ?? [])
+        let initialise = defaults.bool(forKey: "notifsNotesInitialisees")
+        let nouvelles = notes.filter { !vues.contains($0.id) }
+        for n in notes { vues.insert(n.id) }
+        defaults.set(Array(vues), forKey: "notesNotifiees")
+        defaults.set(true, forKey: "notifsNotesInitialisees")
+        guard initialise, notesActives, !nouvelles.isEmpty else { return }
+
+        if nouvelles.count > 4 {
+            let c = UNMutableNotificationContent()
+            c.title = "📊 \(nouvelles.count) nouvelles notes"
+            c.body = nouvelles.prefix(5).map { n in
+                let val = n.note.map { "\(Format.note($0))/\(Format.note(n.sur))" } ?? n.mention
+                return "\(n.matiere) : \(val)"
+            }.joined(separator: "\n")
+            c.sound = .default
+            c.threadIdentifier = "notes"
+            c.userInfo = ["onglet": "notes"]
+            try? await centre.add(UNNotificationRequest(identifier: "notes-\(Date.now.timeIntervalSince1970)", content: c, trigger: nil))
+            return
+        }
+        for n in nouvelles {
+            let c = UNMutableNotificationContent()
+            c.title = "📊 Nouvelle note · \(n.matiere)"
+            let valeur = n.note.map { "\(Format.note($0))/\(Format.note(n.sur))" } ?? n.mention
+            c.body = n.commentaire.isEmpty ? valeur : "\(valeur) — \(n.commentaire)"
+            c.sound = .default
+            c.threadIdentifier = "notes"
+            c.userInfo = ["onglet": "notes"]
+            try? await centre.add(UNNotificationRequest(identifier: "note-\(n.id)", content: c, trigger: nil))
+        }
+    }
+
+    private struct EtatCoursCache: Codable {
+        let annule: Bool
+        let salle: String
+        let debut: String
+        let fin: String
+        let statut: String
+    }
+
+    /// Prévient quand un cours à venir est annulé (prof absent) ou change de salle/horaire/statut.
+    static func signalerChangementsCours(_ cours: [Cours]) async {
+        let defaults = UserDefaults.standard
+        let cleCache = "coursNotifiesCache"
+        let cleInit = "notifsCoursInitialisees"
+        let initialise = defaults.bool(forKey: cleInit)
+        let ancien: [String: EtatCoursCache] = defaults.data(forKey: cleCache)
+            .flatMap { try? JSONDecoder().decode([String: EtatCoursCache].self, from: $0) } ?? [:]
+
+        let aVenir = cours.filter { $0.dateFin > .now }
+        var nouveauCache: [String: EtatCoursCache] = [:]
+        for c in aVenir {
+            nouveauCache[c.id] = EtatCoursCache(annule: c.annule, salle: c.salle, debut: c.debut, fin: c.fin, statut: c.statut)
+        }
+        if let encoded = try? JSONEncoder().encode(nouveauCache) {
+            defaults.set(encoded, forKey: cleCache)
+        }
+        defaults.set(true, forKey: cleInit)
+        guard initialise, coursActifs else { return }
+
+        var envoyees = 0
+        for c in aVenir {
+            guard envoyees < 6, let avant = ancien[c.id] else { continue }
+            let estAnnule = c.annule
+                || c.statut.localizedCaseInsensitiveContains("annul")
+                || c.statut.localizedCaseInsensitiveContains("absent")
+            let etaitAnnule = avant.annule
+                || avant.statut.localizedCaseInsensitiveContains("annul")
+                || avant.statut.localizedCaseInsensitiveContains("absent")
+
+            let horaire = "\(Format.jourCourt(c.dateDebut)) · \(Format.heure(c.dateDebut))–\(Format.heure(c.dateFin))"
+
+            if !etaitAnnule && estAnnule {
+                let contenu = UNMutableNotificationContent()
+                let profAbsent = c.statut.localizedCaseInsensitiveContains("absent")
+                contenu.title = profAbsent ? "🚫 Prof absent · \(c.matiere)" : "🚫 Cours annulé · \(c.matiere)"
+                let detail = [horaire, c.statut.isEmpty ? c.prof : c.statut].filter { !$0.isEmpty }.joined(separator: " — ")
+                contenu.body = detail
+                contenu.sound = .default
+                contenu.threadIdentifier = "cours"
+                contenu.userInfo = ["onglet": "cours"]
+                try? await centre.add(UNNotificationRequest(identifier: "cours-annule-\(c.id)", content: contenu, trigger: nil))
+                envoyees += 1
+                continue
+            }
+
+            var changements: [String] = []
+            if avant.salle != c.salle && (!avant.salle.isEmpty || !c.salle.isEmpty) {
+                let de = avant.salle.isEmpty ? "?" : avant.salle
+                let vers = c.salle.isEmpty ? "?" : c.salle
+                changements.append("Salle \(de) → \(vers)")
+            }
+            if avant.debut != c.debut || avant.fin != c.fin {
+                let ancienDebut = HeureServeur.date(avant.debut).map(Format.heure) ?? "?"
+                changements.append("\(ancienDebut) → \(Format.heure(c.dateDebut))–\(Format.heure(c.dateFin))")
+            }
+            if avant.statut != c.statut && !c.statut.isEmpty {
+                changements.append(c.statut)
+            }
+            if !changements.isEmpty {
+                let contenu = UNMutableNotificationContent()
+                contenu.title = "🔄 Changement de cours · \(c.matiere)"
+                contenu.body = "\(Format.jourCourt(c.dateDebut)) · " + changements.joined(separator: " · ")
+                contenu.sound = .default
+                contenu.threadIdentifier = "cours"
+                contenu.userInfo = ["onglet": "cours"]
+                try? await centre.add(UNNotificationRequest(
+                    identifier: "cours-modif-\(c.id)-\(Int(Date.now.timeIntervalSince1970))",
+                    content: contenu,
+                    trigger: nil
+                ))
+                envoyees += 1
+            }
+        }
+    }
+
     /// Replanifie les rappels « pour demain » (veille du rendu, 18 h).
     static func planifierVeille(_ devoirs: [Devoir]) async {
         let enAttente = await centre.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("veille-") }
@@ -94,10 +218,30 @@ enum Rafraichissement {
 
     static func executer() async {
         programmer()
-        guard let r = try? await Liaison.devoirs() else { return }
-        let devoirs = Suivi.appliquer(r.devoirs)
-        await Notifs.signalerNouveaux(devoirs)
-        await Notifs.planifierVeille(devoirs)
+        if let r = try? await Liaison.devoirs() {
+            let devoirs = Suivi.appliquer(r.devoirs)
+            await Notifs.signalerNouveaux(devoirs)
+            await Notifs.planifierVeille(devoirs)
+            WidgetStore.enregistrerDevoirs(devoirs)
+        }
+        if Liaison.autorise,
+           let (statut, data) = try? await Liaison.demander("pronote"),
+           statut == 200,
+           let recu = try? JSONDecoder().decode(PronoteReponse.self, from: data) {
+            try? data.write(to: PronoteStore.fichierCache, options: [.atomic, .completeFileProtection])
+            PronoteStore.enregistrerWidgets(recu)
+            await Notifs.signalerNouvellesNotes(recu.notes)
+            await Notifs.signalerChangementsCours(recu.cours)
+            if UserDefaults.standard.bool(forKey: "autoSyncCalendar") {
+                let nom = UserDefaults.standard.string(forKey: "calendarName") ?? ""
+                let idCal = UserDefaults.standard.string(forKey: "calendarIdentifier") ?? ""
+                _ = try? await CalendarSync.shared.synchroniser(
+                    recu.cours,
+                    nomCalendrier: nom.isEmpty ? "Cours" : nom,
+                    identifiantCalendrier: idCal
+                )
+            }
+        }
         WidgetCenter.shared.reloadAllTimelines()
         PontMontre.shared.envoyer()
     }
@@ -116,12 +260,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .list, .sound])
     }
 
-    /// Toucher la notification ouvre le devoir.
+    /// Toucher la notification ouvre le devoir ou l'onglet correspondant (notes / cours).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let key = response.notification.request.content.userInfo["key"] as? String
+        let info = response.notification.request.content.userInfo
+        let key = info["key"] as? String
+        let onglet = info["onglet"] as? String
         DispatchQueue.main.async {
             if let key, let url = URL(string: "devoirs://devoir/\(key)") {
+                UIApplication.shared.open(url)
+            } else if let onglet, let url = URL(string: "devoirs://onglet/\(onglet)") {
                 UIApplication.shared.open(url)
             }
             completionHandler()

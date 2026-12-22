@@ -5,6 +5,9 @@ struct NotesView: View {
     @Environment(PronoteStore.self) private var pronote
     @Binding var chemin: NavigationPath
     @Binding var matiereAOuvrir: MoyenneMatiere?
+    @State private var recherche = ""
+
+    private var requete: String { recherche.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack(path: $chemin) {
@@ -15,6 +18,8 @@ struct NotesView: View {
                         if d.notes.isEmpty && d.moyennes.matieres.isEmpty {
                             ContentUnavailableView("Aucune note", systemImage: "chart.bar",
                                                    description: Text("Tes notes apparaîtront ici dès leur publication."))
+                        } else if !requete.isEmpty {
+                            resultatsRecherche(d)
                         } else {
                             CarteMoyenne(donnees: d)
                             if !d.notes.isEmpty {
@@ -43,6 +48,7 @@ struct NotesView: View {
             .background(Fond(gauche: Matiere.couleur("FRANCAIS"), droite: Matiere.couleur("ANGLAIS LV1")))
             .navigationTitle("Notes")
             .navigationSubtitle(pronote.donnees?.periode ?? "")
+            .searchable(text: $recherche, prompt: "Rechercher une matière ou une note")
             .navigationDestination(for: MoyenneMatiere.self) { MatiereView(matiere: $0) }
             .avecReglages()
             .refreshable { await pronote.actualiser() }
@@ -51,11 +57,85 @@ struct NotesView: View {
         }
     }
 
+    @ViewBuilder
+    private func resultatsRecherche(_ d: PronoteReponse) -> some View {
+        let matieres = d.moyennes.matieres.filter {
+            $0.nom.localizedCaseInsensitiveContains(requete) || $0.code.localizedCaseInsensitiveContains(requete)
+        }
+        let notes = d.notes.filter {
+            $0.matiere.localizedCaseInsensitiveContains(requete)
+                || $0.commentaire.localizedCaseInsensitiveContains(requete)
+        }
+        if matieres.isEmpty && notes.isEmpty {
+            ContentUnavailableView.search(text: requete)
+        } else {
+            if !matieres.isEmpty {
+                Rubrique(titre: "Matières (\(matieres.count))") {
+                    VStack(spacing: 0) {
+                        ForEach(matieres) { m in
+                            NavigationLink(value: m) { LigneMatiere(matiere: m) }.buttonStyle(.plain)
+                            if m != matieres.last { Divider() }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .carte()
+                }
+            }
+            if !notes.isEmpty {
+                Rubrique(titre: "Notes (\(notes.count))") {
+                    VStack(spacing: 0) {
+                        ForEach(notes) { n in
+                            Button {
+                                if let m = pronote.matiere(pour: n) { chemin.append(m) }
+                            } label: {
+                                LigneNoteRecherche(note: n)
+                            }
+                            .buttonStyle(.plain)
+                            if n != notes.last { Divider() }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .carte()
+                }
+            }
+        }
+    }
+
     private func consommerMatiereAOuvrir() {
         guard let cible = matiereAOuvrir else { return }
         matiereAOuvrir = nil
         chemin = NavigationPath()
         chemin.append(cible)
+    }
+}
+
+private struct LigneNoteRecherche: View {
+    let note: Note
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TuileEmoji(code: note.code)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(note.commentaire.isEmpty ? note.matiere : note.commentaire)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("\(note.matiere) · \(Format.jourMois(note.jour))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let v = note.note {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(Format.note(v)).font(.title3.bold().monospacedDigit())
+                    Text("/\(Format.note(note.sur))").font(.footnote.weight(.medium).monospacedDigit())
+                }
+                .foregroundStyle(Matiere.encre(note.code))
+            } else {
+                Text(note.mention).font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 10)
+        .contentShape(.rect)
     }
 }
 
@@ -89,72 +169,81 @@ struct CarteMoyenne: View {
         let points = points
         VStack(alignment: .leading, spacing: 10) {
             if points.count > 2, let dernier = points.last {
-                let valeurs = points.map(\.valeur)
-                Chart {
-                    ForEach(points) { p in
-                        LineMark(x: .value("Date", p.id), y: .value("Moyenne", p.valeur))
-                            .interpolationMethod(.monotone)
-                            .lineStyle(StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    }
-                    PointMark(x: .value("Date", dernier.id), y: .value("Moyenne", dernier.valeur)).symbolSize(150)
-                }
-                .foregroundStyle(teinte)
-                .chartYScale(domain: max((valeurs.min() ?? 0) - 1, 0)...min((valeurs.max() ?? 20) + 1, 20))
-                .chartXAxis(.hidden)
-                .chartYAxis(.hidden)
-                .frame(height: 96)
-                .accessibilityLabel("Évolution estimée de la moyenne")
+                let ecart = dernier.valeur - points[0].valeur
+                let signe = ecart >= 0 ? "+" : ""
+                Text("Évolution de la période : \(signe)\(Format.moyenne(ecart))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(Format.moyenne(donnees.moyennes.generale))
-                            .font(.system(size: 42, weight: .bold).monospacedDigit())
-                            .contentTransition(.numericText())
-                        Text("/20").font(.title3.weight(.semibold))
-                    }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(Format.moyenne(donnees.moyennes.generale))
+                    .font(.system(size: 46, weight: .bold).monospacedDigit())
                     .foregroundStyle(teinte)
-                    Text("Moyenne générale").font(.subheadline.weight(.semibold))
-                }
+                    .contentTransition(.numericText())
+                Text("/20").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                 Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    if let g = donnees.moyennes.generale, let c = donnees.moyennes.generaleClasse {
-                        let diff = g - c
-                        let signe = diff >= 0 ? "+" : ""
-                        Text("\(signe)\(diff.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "fr_FR")))) vs classe")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(diff >= 0 ? .green : .orange)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background((diff >= 0 ? Color.green : Color.orange).opacity(0.14), in: .capsule)
+                if let gen = donnees.moyennes.generale, let classe = donnees.moyennes.generaleClasse {
+                    let diff = gen - classe
+                    HStack(spacing: 4) {
+                        Image(systemName: diff >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            .font(.caption.weight(.bold))
+                        Text("\(diff >= 0 ? "+" : "")\(Format.moyenne(diff))")
+                            .font(.caption.weight(.bold).monospacedDigit())
                     }
-                    Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
+                    .foregroundStyle(diff >= 0 ? .green : .orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background((diff >= 0 ? Color.green : Color.orange).opacity(0.14), in: .capsule)
                 }
             }
-            .accessibilityElement(children: .combine)
-            if points.count > 2 {
-                Text("Courbe estimée à partir de tes notes").font(.caption).foregroundStyle(.secondary)
+            if points.count > 1 {
+                let plancher = max(0, floor((points.map(\.valeur).min() ?? 0) - 2))
+                Chart {
+                    if let classe = donnees.moyennes.generaleClasse {
+                        RuleMark(y: .value("Classe", classe))
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
+                            .annotation(position: .bottom, alignment: .trailing) {
+                                Text("Classe \(Format.moyenne(classe))").font(.caption).foregroundStyle(.secondary)
+                            }
+                    }
+                    ForEach(points) { p in
+                        AreaMark(x: .value("Date", p.id), yStart: .value("Plancher", plancher), yEnd: .value("Moyenne", p.valeur))
+                            .foregroundStyle(LinearGradient(colors: [teinte.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom))
+                        LineMark(x: .value("Date", p.id), y: .value("Moyenne", p.valeur))
+                            .foregroundStyle(teinte)
+                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                    }
+                }
+                .chartYScale(domain: plancher...20)
+                .chartYAxis { AxisMarks(position: .leading, values: .stride(by: 5)) }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) {
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).locale(Locale(identifier: "fr_FR")))
+                    }
+                }
+                .frame(height: 150)
+            } else {
+                Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        .padding(20)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+        .padding(18)
+        .carte()
     }
 }
 
-/// Dernières notes, à faire défiler et cliquables vers la matière.
+/// Dernières notes, en cartes horizontales.
 struct BandeNotes: View {
     let notes: [Note]
     var onSelect: ((Note) -> Void)? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ForEach(notes) { n in
                     let carteNote = VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Matiere.encre(n.code))
-                                .frame(width: 8, height: 8)
+                        HStack(spacing: 5) {
+                            Text(Matiere.emoji(n.code)).font(.subheadline)
                             Text(n.matiere)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(Matiere.encre(n.code))
@@ -304,6 +393,10 @@ struct MatiereView: View {
                     }
                     if tracees.count > 1 { evolution }
                 }
+
+                SimulateurNoteView(matiere: matiere, notes: notes)
+                    .padding(.horizontal, 20)
+
                 Rubrique(titre: "Toutes les notes") {
                     if notes.isEmpty {
                         Text("Aucune note pour cette période.").foregroundStyle(.secondary)
@@ -315,26 +408,17 @@ struct MatiereView: View {
             }
             .padding(.bottom, 24)
         }
+        .ignoresSafeArea(edges: .top)
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(matiere.nom)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(removing: .title)
         .toolbarColorScheme(.dark, for: .navigationBar)
     }
 
-    /// Bas de l'axe : le multiple de 5 sous la plus petite valeur.
-    private var plancher: Double {
-        let valeurs = tracees.compactMap(\.surVingt) + [classeSurVingt].compactMap { $0 }
-        return max(((valeurs.min() ?? 0) / 5).rounded(.down) * 5, 0)
-    }
-
-    private var classeSurVingt: Double? {
-        guard let classe = matiere.classe, matiere.sur > 0 else { return nil }
-        return classe / matiere.sur * 20
-    }
-
     private var evolution: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let valeurs = tracees.compactMap(\.surVingt)
+        let plancher = max(0, floor((valeurs.min() ?? 0) - 2))
+        let classeSurVingt = matiere.classe.map { matiere.sur > 0 ? $0 / matiere.sur * 20 : $0 }
+        return VStack(alignment: .leading, spacing: 10) {
             if let n = choisie, let v = n.surVingt {
                 Text("\(Format.jourMois(n.jour)) : \(Format.note(v))/20").font(.subheadline.weight(.semibold))
             }
@@ -373,5 +457,252 @@ struct MatiereView: View {
             .frame(height: 180)
             Text("Notes ramenées sur 20").font(.footnote)
         }
+    }
+}
+
+/// Simulateur temporaire « Et si j'ai… » : ne modifie jamais les vraies notes PRONOTE.
+private struct SimulateurNoteView: View {
+    @Environment(PronoteStore.self) private var pronote
+    let matiere: MoyenneMatiere
+    let notes: [Note]
+
+    private struct NoteSimulee: Identifiable {
+        let id = UUID()
+        let valeur: Double
+        let sur: Double
+        let coef: Double
+        var surVingt: Double { sur > 0 ? valeur / sur * 20 : valeur }
+    }
+
+    @State private var ouvert = false
+    @State private var valeur: Double = 15
+    @State private var sur: Double = 20
+    @State private var coef: Double = 1
+    @State private var simulees: [NoteSimulee] = []
+
+    private var baseReelle: (total: Double, coefs: Double) {
+        let valides = notes.filter { $0.surVingt != nil && $0.coef > 0 }
+        let total = valides.reduce(0.0) { $0 + ($1.surVingt ?? 0) * $1.coef }
+        let coefs = valides.reduce(0.0) { $0 + $1.coef }
+        if coefs > 0 { return (total, coefs) }
+        if let m = matiere.moyenne {
+            let surVingt = matiere.sur > 0 ? m / matiere.sur * 20 : m
+            return (surVingt, 1)
+        }
+        return (0, 0)
+    }
+
+    private var moyenneActuelle: Double? {
+        if let m = matiere.moyenne {
+            return matiere.sur > 0 ? m / matiere.sur * 20 : m
+        }
+        let b = baseReelle
+        return b.coefs > 0 ? b.total / b.coefs : nil
+    }
+
+    /// Notes simulées actives : la liste ajoutée, ou aperçu en direct du curseur si la liste est vide.
+    private var actives: [NoteSimulee] {
+        simulees.isEmpty ? [NoteSimulee(valeur: valeur, sur: sur, coef: coef)] : simulees
+    }
+
+    private var moyenneSimulee: Double? {
+        var total = baseReelle.total
+        var coefs = baseReelle.coefs
+        for s in actives {
+            total += s.surVingt * s.coef
+            coefs += s.coef
+        }
+        return coefs > 0 ? total / coefs : nil
+    }
+
+    private var impactGenerale: (nouvelle: Double, delta: Double)? {
+        guard let sim = moyenneSimulee, let matieres = pronote.donnees?.moyennes.matieres else { return nil }
+        var avant: [Double] = []
+        var apres: [Double] = []
+        var trouve = false
+        for m in matieres {
+            let mVingt = m.moyenne.map { m.sur > 0 ? $0 / m.sur * 20 : $0 }
+            if m.id == matiere.id {
+                trouve = true
+                if let mVingt { avant.append(mVingt) }
+                apres.append(sim)
+            } else if let mVingt {
+                avant.append(mVingt)
+                apres.append(mVingt)
+            }
+        }
+        if !trouve { apres.append(sim) }
+        guard !avant.isEmpty, !apres.isEmpty else { return nil }
+        let moyAvant = avant.reduce(0, +) / Double(avant.count)
+        let moyApres = apres.reduce(0, +) / Double(apres.count)
+        return (moyApres, moyApres - moyAvant)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(.spring(duration: 0.3, bounce: 0.15)) { ouvert.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Matiere.encre(matiere.code))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Simuler une note")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(ouvert ? "Temporaire · ne modifie pas PRONOTE" : "Teste l'impact d'un prochain contrôle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(ouvert ? 90 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+
+            if ouvert {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Note simulée")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(Format.note(valeur))/\(Format.note(sur))")
+                            .font(.title3.bold().monospacedDigit())
+                            .foregroundStyle(Matiere.encre(matiere.code))
+                            .contentTransition(.numericText())
+                    }
+                    Slider(value: $valeur, in: 0...sur, step: 0.5)
+                        .tint(Matiere.encre(matiere.code))
+
+                    HStack(spacing: 10) {
+                        Picker("Barème", selection: $sur) {
+                            Text("/20").tag(20.0)
+                            Text("/10").tag(10.0)
+                            Text("/40").tag(40.0)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: sur) { _, nouveauSur in
+                            valeur = min(valeur, nouveauSur)
+                        }
+                    }
+
+                    HStack {
+                        Text("Coefficient")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("Coefficient", selection: $coef) {
+                            Text("0,5").tag(0.5)
+                            Text("1").tag(1.0)
+                            Text("2").tag(2.0)
+                            Text("3").tag(3.0)
+                            Text("4").tag(4.0)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 230)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            withAnimation(.snappy) {
+                                simulees.append(NoteSimulee(valeur: valeur, sur: sur, coef: coef))
+                            }
+                        } label: {
+                            Label("Ajouter", systemImage: "plus.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Matiere.encre(matiere.code))
+
+                        if !simulees.isEmpty {
+                            Button("Réinitialiser", role: .destructive) {
+                                withAnimation(.snappy) { simulees.removeAll() }
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+
+                if !simulees.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(simulees) { s in
+                                HStack(spacing: 5) {
+                                    Text("\(Format.note(s.valeur))/\(Format.note(s.sur)) (×\(Format.note(s.coef)))")
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                    Button {
+                                        withAnimation(.snappy) { simulees.removeAll { $0.id == s.id } }
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color(.tertiarySystemFill), in: .capsule)
+                            }
+                        }
+                    }
+                }
+
+                if let sim = moyenneSimulee {
+                    Divider()
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Moyenne \(matiere.nom)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("\(Format.moyenne(sim))/20")
+                                    .font(.title3.bold().monospacedDigit())
+                                    .contentTransition(.numericText())
+                                if let actuelle = moyenneActuelle {
+                                    badgeDelta(sim - actuelle)
+                                }
+                            }
+                        }
+                        Spacer()
+                        if let gen = impactGenerale {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("Moyenne générale")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(Format.moyenne(gen.nouvelle))
+                                        .font(.title3.bold().monospacedDigit())
+                                        .contentTransition(.numericText())
+                                    badgeDelta(gen.delta)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .carte()
+    }
+
+    private func badgeDelta(_ delta: Double) -> some View {
+        let positif = delta >= 0
+        let couleur: Color = abs(delta) < 0.005 ? .secondary : (positif ? .green : .orange)
+        return Text("\(positif ? "+" : "")\(Format.moyenne(delta))")
+            .font(.caption.weight(.bold).monospacedDigit())
+            .foregroundStyle(couleur)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(couleur.opacity(0.14), in: .capsule)
+            .contentTransition(.numericText())
     }
 }

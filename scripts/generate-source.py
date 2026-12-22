@@ -14,15 +14,15 @@ tint = "#5B8DEF"
 description = "Devoirs, notes et cours PRONOTE analysés par le mini-PC de la maison."
 
 source = {
-    "name": "Mon Pronote",
+    "name": "Scolar",
     "identifier": "com.rayanslm.devoirs.source",
-    "subtitle": "Mises à jour de l'app Mon Pronote",
+    "subtitle": "Mises à jour de l'app Scolar",
     "description": description,
     "iconURL": icon,
     "website": f"https://github.com/{repo}",
     "tintColor": tint,
     "apps": [{
-        "name": "Mon Pronote",
+        "name": "Scolar",
         "bundleIdentifier": "com.rayanslm.devoirs",
         "developerName": "Rayanslm",
         "subtitle": "Devoirs, notes et cours PRONOTE",

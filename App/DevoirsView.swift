@@ -15,23 +15,44 @@ struct DevoirsView: View {
     @Binding var chemin: NavigationPath
     @Namespace private var selecteurFiltre
     @State private var filtre: FiltreDevoirs = .tous
+    @State private var recherche = ""
+
+    private var requete: String { recherche.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func correspond(_ d: Devoir) -> Bool {
+        guard !requete.isEmpty else { return true }
+        return d.titre.localizedCaseInsensitiveContains(requete)
+            || d.matiere.localizedCaseInsensitiveContains(requete)
+            || d.consigne.localizedCaseInsensitiveContains(requete)
+            || d.resume.localizedCaseInsensitiveContains(requete)
+    }
 
     private var groupesFiltres: [(date: Date, devoirs: [Devoir])] {
+        let base: [(date: Date, devoirs: [Devoir])]
         switch filtre {
         case .tous, .aFaire:
-            return store.parJour
+            base = store.parJour
         case .brouillons:
-            return store.parJour.compactMap { g in
+            base = store.parJour.compactMap { g in
                 let d = g.devoirs.filter(\.prepare)
                 return d.isEmpty ? nil : (g.date, d)
             }
         case .termines:
             return []
         }
+        guard !requete.isEmpty else { return base }
+        return base.compactMap { g in
+            let d = g.devoirs.filter(correspond)
+            return d.isEmpty ? nil : (g.date, d)
+        }
+    }
+
+    private var terminesFiltres: [Devoir] {
+        requete.isEmpty ? store.termines : store.termines.filter(correspond)
     }
 
     private var afficherTermines: Bool {
-        (filtre == .tous || filtre == .termines) && !store.termines.isEmpty
+        (filtre == .tous || filtre == .termines) && !terminesFiltres.isEmpty
     }
 
     var body: some View {
@@ -43,8 +64,12 @@ struct DevoirsView: View {
                         barreFiltres
                     }
                     if groupesFiltres.isEmpty && !afficherTermines {
-                        VideCarte(filtre: filtre)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        if !requete.isEmpty {
+                            ContentUnavailableView.search(text: requete)
+                        } else {
+                            VideCarte(filtre: filtre)
+                                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        }
                     } else {
                         ForEach(groupesFiltres, id: \.date) { groupe in
                             Rubrique(titre: Format.jour(groupe.date)) {
@@ -54,7 +79,7 @@ struct DevoirsView: View {
                         }
                         if afficherTermines {
                             Rubrique(titre: "Terminés") {
-                                ForEach(store.termines) { LigneTerminee(devoir: $0) }
+                                ForEach(terminesFiltres) { LigneTerminee(devoir: $0) }
                             }
                             .transition(.opacity)
                         }
@@ -71,6 +96,7 @@ struct DevoirsView: View {
             .background(Fond(gauche: Matiere.couleur("ANGLAIS LV1"), droite: Matiere.couleur("HIST.GEO.EN.MOR.CIV.")))
             .navigationTitle("Devoirs")
             .navigationSubtitle(store.aFaire.isEmpty ? "" : "\(store.aFaire.count) à faire · \(Format.duree(store.totalMinutes)) de travail")
+            .searchable(text: $recherche, prompt: "Rechercher un devoir ou une matière")
             .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
             .avecReglages()
             .sensoryFeedback(.selection, trigger: filtre)

@@ -122,12 +122,12 @@ final class PronoteStore {
     var dernierBilanCalendrier: String?
     private var chargement = false
 
-    private static var fichier: URL {
+    static var fichierCache: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "pronote.json")
     }
 
     init() {
-        if let data = try? Data(contentsOf: Self.fichier) {
+        if let data = try? Data(contentsOf: Self.fichierCache) {
             donnees = try? JSONDecoder().decode(PronoteReponse.self, from: data)
         }
         if !Liaison.autorise { etat = .nonAutorise }
@@ -142,11 +142,14 @@ final class PronoteStore {
             let (statut, data) = try await Liaison.demander("pronote")
             guard statut == 200 else { etat = .horsLigne; return }
             let recu = try JSONDecoder().decode(PronoteReponse.self, from: data)
-            try? data.write(to: Self.fichier, options: [.atomic, .completeFileProtection])
+            try? data.write(to: Self.fichierCache, options: [.atomic, .completeFileProtection])
             withAnimation(.snappy) { donnees = recu }
-            synchroniserWidgets(recu)
+            Self.enregistrerWidgets(recu)
             WidgetCenter.shared.reloadAllTimelines()
+            PontMontre.shared.envoyer()
             etat = .ok
+            await Notifs.signalerNouvellesNotes(recu.notes)
+            await Notifs.signalerChangementsCours(recu.cours)
             if UserDefaults.standard.bool(forKey: "autoSyncCalendar") {
                 await synchroniserCalendrier(silencieux: true)
             }
@@ -169,13 +172,19 @@ final class PronoteStore {
             return silencieux ? nil : msg
         }
         let nom = UserDefaults.standard.string(forKey: "calendarName") ?? ""
+        let idCal = UserDefaults.standard.string(forKey: "calendarIdentifier") ?? ""
         do {
-            let b = try await CalendarSync.shared.synchroniser(cours, nomCalendrier: nom.isEmpty ? "Cours" : nom)
+            let b = try await CalendarSync.shared.synchroniser(
+                cours,
+                nomCalendrier: nom.isEmpty ? "Cours" : nom,
+                identifiantCalendrier: idCal
+            )
             var parties: [String] = []
             if b.crees > 0 { parties.append("\(b.crees) ajouté\(b.crees > 1 ? "s" : "")") }
             if b.modifies > 0 { parties.append("\(b.modifies) mis à jour") }
             if b.supprimes > 0 { parties.append("\(b.supprimes) supprimé\(b.supprimes > 1 ? "s" : "")") }
-            let msg = parties.isEmpty ? "Calendrier à jour" : "Calendrier : " + parties.joined(separator: ", ")
+            let cible = b.nomCalendrier.isEmpty ? "Calendrier" : "Calendrier « \(b.nomCalendrier) »"
+            let msg = parties.isEmpty ? "\(cible) à jour" : "\(cible) : " + parties.joined(separator: ", ")
             dernierBilanCalendrier = msg
             return (!parties.isEmpty || !silencieux) ? msg : nil
         } catch {
@@ -187,14 +196,14 @@ final class PronoteStore {
     /// Efface l'autorisation et les notes gardées sur l'iPhone.
     func oublier() {
         Liaison.oublier()
-        try? FileManager.default.removeItem(at: Self.fichier)
+        try? FileManager.default.removeItem(at: Self.fichierCache)
         donnees = nil
         WidgetStore.effacerPronote()
         WidgetCenter.shared.reloadAllTimelines()
         etat = .nonAutorise
     }
 
-    private func synchroniserWidgets(_ d: PronoteReponse) {
+    static func enregistrerWidgets(_ d: PronoteReponse) {
         let notes = d.notes.prefix(12).map {
             WidgetNote(id: $0.id, code: $0.code, matiere: $0.matiere, note: $0.note,
                        mention: $0.mention, sur: $0.sur, date: $0.jour, commentaire: $0.commentaire)
