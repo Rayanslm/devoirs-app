@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: com.rayanslm
   deploymentTarget:
     iOS: "26.0"
-    watchOS: "26.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
 
 settings:
@@ -118,6 +118,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
+        WKRunsIndependentlyOfCompanionApp: true
         WKCompanionAppBundleIdentifier: com.rayanslm.devoirs
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CoursView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var jourDemande: Date?
     @Namespace private var selecteurJour
     @State private var choix: Date?
@@ -39,55 +40,52 @@ struct CoursView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                VStack(spacing: 12) {
-                    EtatPronote()
-                    if let actif = jour {
-                        bandeJours(actif)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 10)
-
+            Group {
                 if !jours.isEmpty {
                     TabView(selection: bindingJour) {
                         ForEach(jours, id: \.self) { j in
                             ScrollView {
-                                ListeCours(cours: pronote.cours(le: j))
-                                    .padding(.horizontal, 16)
-                                    .padding(.top, 4)
-                                    .padding(.bottom, 24)
+                                VStack(spacing: 12) {
+                                    EtatPronote()
+                                    ListeCours(cours: pronote.cours(le: j))
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 14)
+                                .padding(.bottom, 28)
                             }
                             .refreshable { await pronote.actualiser() }
                             .tag(j)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let actif = jour {
+                            bandeSuperieure(actif)
+                        }
+                    }
                 } else if pronote.donnees != nil {
                     ScrollView {
-                        ContentUnavailableView("Aucun cours", systemImage: "calendar",
-                                               description: Text("Rien de prévu dans les trois prochaines semaines."))
-                            .padding(.top, 40)
+                        VStack(spacing: 12) {
+                            EtatPronote()
+                            ContentUnavailableView("Aucun cours", systemImage: "calendar",
+                                                   description: Text("Rien de prévu dans les trois prochaines semaines."))
+                                .padding(.top, 28)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
                     }
                     .refreshable { await pronote.actualiser() }
                 } else {
-                    Spacer()
+                    ScrollView {
+                        EtatPronote()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                    }
+                    .refreshable { await pronote.actualiser() }
                 }
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Cours")
-            .navigationSubtitle(jour.map(Format.jourComplet) ?? "")
-            .toolbar {
-                if peutRevenirParDefaut, let defaut = jourParDefaut {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain") {
-                            selectionner(defaut)
-                        }
-                        .font(.subheadline.weight(.semibold))
-                    }
-                }
-            }
             .avecReglages()
             .sensoryFeedback(.selection, trigger: jour)
             .onAppear { consommerJourDemande() }
@@ -110,59 +108,124 @@ struct CoursView: View {
         }
     }
 
+    private func bandeSuperieure(_ actif: Date) -> some View {
+        let nbActifs = pronote.cours(le: actif).filter { !$0.annule }.count
+
+        return VStack(spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(Format.jourComplet(actif).capitalized)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                if nbActifs > 0 {
+                    Text(nbActifs == 1 ? "1 cours" : "\(nbActifs) cours")
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color(.tertiarySystemFill), in: .capsule)
+                }
+
+                Spacer(minLength: 8)
+
+                if peutRevenirParDefaut, let defaut = jourParDefaut {
+                    Button {
+                        selectionner(defaut)
+                    } label: {
+                        Text(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.accentColor.opacity(0.12), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+
+            bandeJours(actif)
+                .padding(.bottom, 8)
+        }
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            Divider().opacity(0.5)
+        }
+    }
+
+    @ViewBuilder
     private func bandeJours(_ actif: Date) -> some View {
-        ScrollViewReader { defilement in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(jours, id: \.self) { j in
-                        let choisi = j == actif
-                        let aujourdhui = Calendar.current.isDateInToday(j)
-                        Button { selectionner(j) } label: {
-                            VStack(spacing: 6) {
-                                Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR"))).replacingOccurrences(of: ".", with: "").uppercased())
-                                    .font(.caption2.weight(.semibold))
-                                    .tracking(0.4)
-                                    .foregroundStyle(choisi ? Color.accentColor : (aujourdhui ? Color.accentColor : Color.secondary))
-                                Text(j.formatted(.dateTime.day()))
-                                    .font(.callout.weight(choisi || aujourdhui ? .semibold : .regular).monospacedDigit())
-                                    .foregroundStyle(choisi ? Color.white : (aujourdhui ? Color.accentColor : Color.primary))
-                                    .frame(width: 34, height: 34)
-                                    .background {
-                                        if choisi {
-                                            Circle()
-                                                .fill(Color.accentColor)
-                                                .matchedGeometryEffect(id: "jourActif", in: selecteurJour)
-                                        } else if aujourdhui {
-                                            Circle()
-                                                .fill(Color.accentColor.opacity(0.14))
-                                        }
-                                    }
-                                Circle()
-                                    .fill(choisi ? Color.accentColor : Color(.tertiaryLabel))
-                                    .frame(width: 4, height: 4)
-                            }
-                            .frame(width: 48)
-                            .padding(.vertical, 8)
-                            .contentShape(.rect)
+        if horizontalSizeClass == .regular && jours.count <= 10 {
+            HStack(spacing: 8) {
+                ForEach(jours, id: \.self) { j in
+                    piluleJour(j, actif: actif, largeur: 56)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+        } else {
+            ScrollViewReader { defilement in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(jours, id: \.self) { j in
+                            piluleJour(j, actif: actif, largeur: 48)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Format.jour(j))
-                        .accessibilityAddTraits(choisi ? .isSelected : [])
-                        .id(j)
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onAppear { defilement.scrollTo(actif, anchor: .center) }
+                .onChange(of: actif) { _, nouveau in
+                    withAnimation(.snappy(duration: 0.28)) {
+                        defilement.scrollTo(nouveau, anchor: .center)
                     }
                 }
-                .padding(.horizontal, 8)
-            }
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color(.separator).opacity(0.22), lineWidth: 0.5)
-            }
-            .onAppear { defilement.scrollTo(actif, anchor: .center) }
-            .onChange(of: actif) { _, nouveau in
-                withAnimation(.snappy) { defilement.scrollTo(nouveau, anchor: .center) }
             }
         }
+    }
+
+    private func piluleJour(_ j: Date, actif: Date, largeur: CGFloat) -> some View {
+        let choisi = j == actif
+        let aujourdhui = Calendar.current.isDateInToday(j)
+        let aDesCours = pronote.cours(le: j).contains { !$0.annule }
+
+        return Button { selectionner(j) } label: {
+            VStack(spacing: 5) {
+                Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR"))).replacingOccurrences(of: ".", with: "").uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(choisi || aujourdhui ? Color.accentColor : Color.secondary)
+
+                Text(j.formatted(.dateTime.day()))
+                    .font(.callout.weight(choisi || aujourdhui ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(choisi ? Color.white : (aujourdhui ? Color.accentColor : Color.primary))
+                    .frame(width: 34, height: 34)
+                    .background {
+                        if choisi {
+                            Circle()
+                                .fill(Color.accentColor)
+                                .matchedGeometryEffect(id: "jourActif", in: selecteurJour)
+                        } else if aujourdhui {
+                            Circle()
+                                .fill(Color.accentColor.opacity(0.14))
+                        }
+                    }
+
+                Circle()
+                    .fill(aDesCours ? (choisi ? Color.accentColor : Color(.tertiaryLabel)) : Color.clear)
+                    .frame(width: 4, height: 4)
+            }
+            .frame(width: largeur)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Format.jour(j))
+        .accessibilityAddTraits(choisi ? .isSelected : [])
+        .id(j)
     }
 }
 
