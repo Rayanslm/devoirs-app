@@ -390,7 +390,7 @@ def demander_mentor(demande):
             print(f"pont mentor {rid} : webhook HTTP {code}, bascule Gemini", flush=True)
             return None
         print(f"pont mentor {rid} : webhook HTTP {code}, attente de la réponse", flush=True)
-        limite = debut + float(os.environ.get("MENTOR_WEBHOOK_TIMEOUT", "90"))
+        limite = debut + float(os.environ.get("MENTOR_WEBHOOK_TIMEOUT", "240"))
         while time.monotonic() < limite:
             if os.path.exists(rep_path):
                 try:
