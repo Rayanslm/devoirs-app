@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import PhotosUI
 import SwiftUI
@@ -95,11 +96,19 @@ final class ClaudeStore {
     static let generale = "general"
     private static let maxMessagesParConv = 60
     private static let cleJobs = "mentorJobsEnCours"
+    private static let cleFileHorsLigne = "mentorFileHorsLigne"
     private static let dureeMaxJob: TimeInterval = 300
+    private static let dureeMaxFileHorsLigne: TimeInterval = 3600
 
     private struct JobEnCours: Codable {
         let jobId: String
         let debut: Date
+    }
+
+    private struct EnvoiHorsLigne: Codable {
+        let cle: String
+        let contexte: String
+        let date: Date
     }
 
     private struct ReponseDemarrer: Decodable {
@@ -131,8 +140,13 @@ final class ClaudeStore {
     private(set) var chargementMemoires = false
     private(set) var erreurMemoire: String?
 
+    /// Conversations ayant un message en attente de retour du réseau.
+    private(set) var enAttenteReseau: Set<String> = []
+
     private var jobsEnCours: [String: JobEnCours] = [:]
+    private var fileHorsLigne: [String: EnvoiHorsLigne] = [:]
     private var tachesPolling: [String: Task<Void, Never>] = [:]
+    private let moniteurReseau = NWPathMonitor()
 
     private static var fichierHistorique: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -159,6 +173,23 @@ final class ClaudeStore {
                 }
             }
         }
+        if let data = UserDefaults.standard.data(forKey: Self.cleFileHorsLigne),
+           let file = try? JSONDecoder().decode([String: EnvoiHorsLigne].self, from: data) {
+            let maintenant = Date.now
+            fileHorsLigne = file.filter { maintenant.timeIntervalSince($0.value.date) < Self.dureeMaxFileHorsLigne }
+            sauvegarderFileHorsLigne()
+            enAttenteReseau = Set(fileHorsLigne.keys)
+        }
+        moniteurReseau.pathUpdateHandler = { [weak self] path in
+            let satisfait = (path.status == .satisfied)
+            Task { @MainActor [weak self] in
+                guard let self, satisfait else { return }
+                if !self.fileHorsLigne.isEmpty || !self.jobsEnCours.isEmpty {
+                    self.reprendreEnCours()
+                }
+            }
+        }
+        moniteurReseau.start(queue: DispatchQueue(label: "com.rayanslm.devoirs.reseau-mentor", qos: .utility))
     }
 
     func messages(_ cle: String) -> [MessageClaude] { conversations[cle] ?? [] }
@@ -181,6 +212,16 @@ final class ClaudeStore {
             enAttente.insert(cle)
             if tachesPolling[cle] == nil {
                 lancerPolling(cle: cle, job: job)
+            }
+        }
+        for (cle, envoi) in fileHorsLigne {
+            if maintenant.timeIntervalSince(envoi.date) >= Self.dureeMaxFileHorsLigne {
+                retirerFileHorsLigne(cle)
+                continue
+            }
+            guard !enAttente.contains(cle) else { continue }
+            Task { @MainActor [weak self] in
+                await self?.demander(cle: cle, contexte: envoi.contexte)
             }
         }
     }
@@ -227,6 +268,7 @@ final class ClaudeStore {
 
             switch statut {
             case 202:
+                retirerFileHorsLigne(cle)
                 let rep = try JSONDecoder().decode(ReponseDemarrer.self, from: data)
                 let job = JobEnCours(jobId: rep.job_id, debut: .now)
                 jobsEnCours[cle] = job
@@ -234,6 +276,7 @@ final class ClaudeStore {
                 let tache = lancerPolling(cle: cle, job: job)
                 await tache.value
             case 404:
+                retirerFileHorsLigne(cle)
                 // Secours propre si le mini-PC tourne sur une ancienne version sans endpoint asynchrone.
                 let (reponse, source) = try await appelerSynchrone(question)
                 enregistrerReponse(cle: cle, reponse: reponse, source: source, memoiresAjoutees: nil)
@@ -246,13 +289,17 @@ final class ClaudeStore {
                 throw ErreurClaude(message: "Mentor n'a pas pu répondre. Réessaie.")
             }
         } catch let erreur as ErreurClaude {
+            retirerFileHorsLigne(cle)
             enAttente.remove(cle)
             erreurs[cle] = erreur.message
         } catch is CancellationError {
             // Interrompu proprement
         } catch {
+            // Coupure réseau avant même d'obtenir un job_id : on met en file hors-ligne
             enAttente.remove(cle)
-            erreurs[cle] = "Mini-PC injoignable. Vérifie ta connexion, puis réessaie."
+            fileHorsLigne[cle] = EnvoiHorsLigne(cle: cle, contexte: contexte, date: .now)
+            enAttenteReseau.insert(cle)
+            sauvegarderFileHorsLigne()
         }
     }
 
@@ -310,9 +357,13 @@ final class ClaudeStore {
                         continue
                     case "termine":
                         retirerJob(cle)
+                        let texteFinal = rep.reponse ?? ""
                         let ajouts = (rep.memoires_ajoutees?.isEmpty == false) ? rep.memoires_ajoutees : nil
-                        enregistrerReponse(cle: cle, reponse: rep.reponse ?? "", source: rep.source, memoiresAjoutees: ajouts)
+                        enregistrerReponse(cle: cle, reponse: texteFinal, source: rep.source, memoiresAjoutees: ajouts)
                         enAttente.remove(cle)
+                        if UIApplication.shared.applicationState != .active {
+                            Task { await Notifs.signalerReponseIA(source: rep.source, reponse: texteFinal, cle: cle) }
+                        }
                         return
                     case "erreur":
                         retirerJob(cle)
@@ -388,6 +439,25 @@ final class ClaudeStore {
         }
     }
 
+    func annulerEnvoiHorsLigne(_ cle: String) {
+        retirerFileHorsLigne(cle)
+        erreurs[cle] = nil
+    }
+
+    private func retirerFileHorsLigne(_ cle: String) {
+        fileHorsLigne.removeValue(forKey: cle)
+        enAttenteReseau.remove(cle)
+        sauvegarderFileHorsLigne()
+    }
+
+    private func sauvegarderFileHorsLigne() {
+        if fileHorsLigne.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.cleFileHorsLigne)
+        } else if let data = try? JSONEncoder().encode(fileHorsLigne) {
+            UserDefaults.standard.set(data, forKey: Self.cleFileHorsLigne)
+        }
+    }
+
     // MARK: - Mémoire persistante
 
     func chargerMemoires() async {
@@ -448,11 +518,50 @@ final class ClaudeStore {
         }
     }
 
+    @discardableResult
+    func modifierMemoire(id: String, texte: String) async -> Bool {
+        let propre = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !propre.isEmpty else { return false }
+        erreurMemoire = nil
+        do {
+            let corps = try JSONSerialization.data(withJSONObject: ["id": id, "texte": propre])
+            let (statut, data) = try await Liaison.demander("memoire/modifier", corps: corps, delai: 12)
+            guard statut == 200 else {
+                erreurMemoire = "Impossible de modifier ce souvenir."
+                return false
+            }
+            let rep = try JSONDecoder().decode(ReponseMemoires.self, from: data)
+            withAnimation(.snappy) { memoires = rep.memoires }
+            return true
+        } catch {
+            erreurMemoire = "Mini-PC injoignable."
+            return false
+        }
+    }
+
+    /// Annule un souvenir ajouté automatiquement dans une bulle (supprime côté serveur + retire de la bulle).
+    func supprimerMemoireParTexte(_ texte: String, messageId: UUID, cle: String) async {
+        if memoires.isEmpty {
+            await chargerMemoires()
+        }
+        let cible = texte.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let match = memoires.first(where: { $0.texte.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == cible }) {
+            await supprimerMemoire(match.id)
+        }
+        if var liste = conversations[cle], let idx = liste.firstIndex(where: { $0.id == messageId }) {
+            let restants = (liste[idx].memoiresAjoutees ?? []).filter { $0 != texte }
+            liste[idx].memoiresAjoutees = restants.isEmpty ? nil : restants
+            withAnimation(.snappy) { conversations[cle] = liste }
+            sauvegarder()
+        }
+    }
+
     func effacer(_ cle: String) {
         guard !enAttente.contains(cle) else { return }
         withAnimation(.snappy) { conversations[cle] = nil }
         erreurs[cle] = nil
         retirerJob(cle)
+        retirerFileHorsLigne(cle)
         sauvegarder()
     }
 
@@ -463,7 +572,10 @@ final class ClaudeStore {
         }
         erreurs = erreurs.filter { actives.contains($0.key) }
         jobsEnCours = jobsEnCours.filter { actives.contains($0.key) }
+        fileHorsLigne = fileHorsLigne.filter { actives.contains($0.key) }
+        enAttenteReseau = Set(fileHorsLigne.keys)
         sauvegarderJobs()
+        sauvegarderFileHorsLigne()
         sauvegarder()
     }
 
@@ -501,6 +613,9 @@ final class ClaudeStore {
         let recents = Array(messages.suffix(20))
         let payloadMessages: [[String: Any]] = recents.enumerated().map { idx, m in
             var obj: [String: Any] = ["role": m.auteur.rawValue, "texte": m.texte]
+            if let src = m.source {
+                obj["source"] = src
+            }
             if let img = m.imageBase64, idx >= recents.count - 3 {
                 obj["image"] = img
             }
@@ -658,8 +773,9 @@ struct ConversationClaude: View {
     @FocusState private var saisie: Bool
 
     private var attend: Bool { claude.enAttente.contains(cle) }
+    private var enAttenteReseau: Bool { claude.enAttenteReseau.contains(cle) }
     private var peutEnvoyer: Bool {
-        (!texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || photoBase64 != nil) && !attend
+        (!texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || photoBase64 != nil) && !attend && !enAttenteReseau
     }
 
     var body: some View {
@@ -669,6 +785,7 @@ struct ConversationClaude: View {
                     if claude.messages(cle).isEmpty { accueil }
                     ForEach(claude.messages(cle)) { msg in
                         BulleClaude(
+                            cle: cle,
                             message: msg,
                             animer: claude.nouveauxIds.contains(msg.id),
                             finAnimation: { claude.marquerAnime(msg.id) }
@@ -690,6 +807,28 @@ struct ConversationClaude: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .carte()
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    }
+                    if enAttenteReseau {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("En attente de réseau…", systemImage: "wifi.slash")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text("Ton message sera envoyé automatiquement dès que la connexion reviendra.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 10) {
+                                Button("Réessayer") { Task { await claude.demander(cle: cle, contexte: contexte()) } }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                Button("Annuler", role: .destructive) { claude.annulerEnvoiHorsLigne(cle) }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .carte()
                         .transition(.opacity.combined(with: .scale(scale: 0.95)))
                     }
@@ -930,13 +1069,16 @@ struct ConversationClaude: View {
 }
 
 struct BulleClaude: View {
+    @Environment(ClaudeStore.self) private var claude
     @Environment(\.accessibilityReduceMotion) private var reduireAnimations
+    let cle: String
     let message: MessageClaude
     let animer: Bool
     let finAnimation: () -> Void
 
     @State private var texteVisible = ""
     @State private var copie = false
+    @State private var memoiresOuvertes = false
 
     private var imageJointe: UIImage? {
         guard let b64 = message.imageBase64, let data = Data(base64Encoded: b64) else { return nil }
@@ -972,9 +1114,21 @@ struct BulleClaude: View {
                     .textSelection(.enabled)
                 HStack {
                     if let ajouts = message.memoiresAjoutees, !ajouts.isEmpty {
-                        Label(ajouts.count == 1 ? "Mémorisé" : "\(ajouts.count) infos mémorisées", systemImage: "brain.head.profile")
+                        Button {
+                            memoiresOuvertes = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "brain.head.profile")
+                                Text(ajouts.count == 1 ? "Mémorisé" : "\(ajouts.count) mémorisés")
+                            }
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.claude)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.claude.opacity(0.12), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Voir ce que Mentor a mémorisé")
                     }
                     Spacer()
                     Button {
@@ -997,6 +1151,45 @@ struct BulleClaude: View {
             .background(Color(.secondarySystemGroupedBackground),
                         in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 6, bottomTrailingRadius: 22, topTrailingRadius: 22))
             .padding(.trailing, 24)
+            .sheet(isPresented: $memoiresOuvertes) {
+                NavigationStack {
+                    List {
+                        Section {
+                            ForEach(message.memoiresAjoutees ?? [], id: \.self) { fait in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text(fait)
+                                        .font(.subheadline)
+                                    Spacer(minLength: 8)
+                                    Button("Annuler", role: .destructive) {
+                                        Task {
+                                            await claude.supprimerMemoireParTexte(fait, messageId: message.id, cle: cle)
+                                            if (claude.messages(cle).first(where: { $0.id == message.id })?.memoiresAjoutees ?? []).isEmpty {
+                                                memoiresOuvertes = false
+                                            }
+                                        }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        } header: {
+                            Text("Retenu dans cette réponse")
+                        } footer: {
+                            Text("Tu peux annuler un souvenir ici ou gérer toute ta mémoire depuis le bouton cerveau en haut.")
+                        }
+                    }
+                    .navigationTitle("Mémorisé")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Fermer", systemImage: "xmark") { memoiresOuvertes = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .task(id: message.id) {
                 guard animer && !reduireAnimations else {
                     texteVisible = message.texte
@@ -1149,6 +1342,9 @@ struct MemoireMentorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var nouveauTexte = ""
     @State private var ajoutEnCours = false
+    @State private var souvenirAEditer: SouvenirMentor?
+    @State private var texteEdition = ""
+    @State private var editionEnCours = false
 
     private static let parseurISO: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -1224,16 +1420,34 @@ struct MemoireMentorSheet: View {
                     } else {
                         ForEach(claude.memoires.reversed()) { souvenir in
                             HStack(alignment: .top, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(souvenir.texte)
-                                        .font(.subheadline)
-                                    if let date = formaterDate(souvenir.date) {
-                                        Text(date)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                Button {
+                                    texteEdition = souvenir.texte
+                                    souvenirAEditer = souvenir
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(souvenir.texte)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+                                        if let date = formaterDate(souvenir.date) {
+                                            Text(date)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                Spacer(minLength: 6)
+                                .buttonStyle(.plain)
+                                Button {
+                                    texteEdition = souvenir.texte
+                                    souvenirAEditer = souvenir
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Modifier ce souvenir")
                                 Button(role: .destructive) {
                                     Task { await claude.supprimerMemoire(souvenir.id) }
                                 } label: {
@@ -1249,6 +1463,11 @@ struct MemoireMentorSheet: View {
                                 Button("Supprimer", systemImage: "trash", role: .destructive) {
                                     Task { await claude.supprimerMemoire(souvenir.id) }
                                 }
+                                Button("Modifier", systemImage: "pencil") {
+                                    texteEdition = souvenir.texte
+                                    souvenirAEditer = souvenir
+                                }
+                                .tint(.orange)
                             }
                         }
                     }
@@ -1267,6 +1486,38 @@ struct MemoireMentorSheet: View {
             }
             .task { await claude.chargerMemoires() }
             .refreshable { await claude.chargerMemoires() }
+            .sheet(item: $souvenirAEditer) { souvenir in
+                NavigationStack {
+                    Form {
+                        Section("Modifier le souvenir") {
+                            TextField("Souvenir", text: $texteEdition, axis: .vertical)
+                                .lineLimit(2...6)
+                        }
+                    }
+                    .navigationTitle("Modifier")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Annuler") { souvenirAEditer = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Enregistrer") {
+                                let nouveau = texteEdition
+                                editionEnCours = true
+                                Task {
+                                    let ok = await claude.modifierMemoire(id: souvenir.id, texte: nouveau)
+                                    editionEnCours = false
+                                    if ok { souvenirAEditer = nil }
+                                }
+                            }
+                            .fontWeight(.semibold)
+                            .disabled(texteEdition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || editionEnCours)
+                        }
+                    }
+                }
+                .presentationDetents([.height(240), .medium])
+                .presentationDragIndicator(.visible)
+            }
         }
     }
 }

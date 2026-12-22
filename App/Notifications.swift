@@ -248,6 +248,21 @@ enum Notifs {
                                                          trigger: UNCalendarNotificationTrigger(dateMatching: quand, repeats: false)))
         }
     }
+
+    /// Prévient l'élève lorsqu'une réponse IA se termine pendant que Scolar est en arrière-plan.
+    static func signalerReponseIA(source: String?, reponse: String, cle: String) async {
+        let c = UNMutableNotificationContent()
+        c.title = source == "mentor" ? "Mentor a répondu" : "Gemini a répondu"
+        let propre = reponse
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        c.body = propre.count > 120 ? String(propre.prefix(119)) + "…" : (propre.isEmpty ? "Ta réponse est prête." : propre)
+        c.sound = .default
+        c.threadIdentifier = "mentor-reponse"
+        c.userInfo = ["onglet": "claude", "cle": cle]
+        try? await centre.add(UNNotificationRequest(identifier: "mentor-\(UUID().uuidString)", content: c, trigger: nil))
+    }
 }
 
 /// Vérification en arrière-plan, quand iOS le décide.

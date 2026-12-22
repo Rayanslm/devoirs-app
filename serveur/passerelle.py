@@ -43,6 +43,7 @@ ROUTES_CLAUDE = {
     "memoire/lister",
     "memoire/ajouter",
     "memoire/supprimer",
+    "memoire/modifier",
 }
 DISTANCE = os.environ.get("PASSERELLE_DISTANCE", "").strip()
 MARQUE = b"mon-pronote/1 "

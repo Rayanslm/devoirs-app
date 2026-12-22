@@ -3,7 +3,7 @@
 Joignable seulement par la passerelle (prise locale).
 
 Supporte les requêtes synchrones (route 'claude'), les jobs asynchrones persistants ('claude/demarrer', 'claude/resultat')
-et la mémoire persistante partagée ('memoire/lister', 'memoire/ajouter', 'memoire/supprimer').
+et la mémoire persistante partagée ('memoire/lister', 'memoire/ajouter', 'memoire/modifier', 'memoire/supprimer').
 """
 from datetime import datetime
 import hashlib
@@ -39,35 +39,149 @@ NIVEAUX = {
     "approfondi": (os.environ.get("LLM_MODEL_APPROFONDI", MODELE_MALIN), "medium"),
     "maximum": (os.environ.get("LLM_MODEL_MAXIMUM", MODELE_MALIN), "high"),
 }
-# Niveaux envoyés au pont @Mentor (lent ~30 s mais le plus poussé) ; les autres répondent en direct via Gemini.
+# Niveaux envoyés au pont @Mentor (lent mais le plus poussé et doté d'outils) ; les autres répondent en direct via Gemini.
 NIVEAUX_MENTOR = ("approfondi", "maximum")
 
-# --- Mode auto : heuristique transparente pour choisir vitesse / réflexion ---
+# --- Routage intelligent : mentions explicites, outils/écosystème, devoirs lourds, continuité ---
+RE_INTENT_GEMINI = re.compile(
+    r"(?:(?:demande|parle|dis|passe|bascule|utilise|switch|va|reviens|r[ée]ponds?)\s+(?:[àa]|sur|avec|par|via|en)?\s*gemini"
+    r"|(?:pas|sans|arr[êe]te(?:\s+avec)?|laisse)\s+(?:@?mentor|jarvis))(?:$|[^a-zA-Z0-9_À-ÿ])",
+    re.IGNORECASE,
+)
+RE_INTENT_MENTOR = re.compile(
+    r"(?:(?:demande|parle|dis|passe|bascule|utilise|switch|va|reviens|r[ée]ponds?)\s+(?:[àa]|sur|avec|par|via|en)?\s*(?:@?mentor|jarvis)"
+    r"|(?:pas|sans|arr[êe]te(?:\s+avec)?|laisse)\s+gemini)(?:$|[^a-zA-Z0-9_À-ÿ])",
+    re.IGNORECASE,
+)
+RE_MENTION_GEMINI = re.compile(r"(?:^|[^a-zA-Z0-9_À-ÿ])gemini(?:$|[^a-zA-Z0-9_À-ÿ])", re.IGNORECASE)
+RE_MENTION_MENTOR = re.compile(r"(?:^|[^a-zA-Z0-9_À-ÿ])(?:@?mentor|jarvis)(?:$|[^a-zA-Z0-9_À-ÿ])", re.IGNORECASE)
+
+# Requêtes nécessitant les outils de @Mentor (minipc, fichiers, web, agenda, messages, routines...)
+RE_OUTILS_MENTOR = re.compile(
+    r"(?:^|[^a-zA-Z0-9_À-ÿ])("
+    r"mini[- ]?pc|serveur|ordi(?:nateur)?|pc|dossiers?|fichiers?|disque|stockage|terminal|ssh|docker|systemd|"
+    r"internet|web|site\s+web|url|liens?|actualit[ée]s?|m[ée]t[ée]o|agenda|calendrier|rappels?|routines?|"
+    r"e-?mails?|mails?|courriels?|bo[îi]te\s+mail|slack|whatsapp|telegram|"
+    r"cherche[rz]?\s+(?:en\s+ligne|sur\s+(?:internet|le\s+web|google))|"
+    r"recherche[rz]?\s+(?:en\s+ligne|sur\s+(?:internet|le\s+web|google))|"
+    r"envoie[rz]?\s+[àa]|message\s+[àa]|contacte[rz]?|"
+    r"t[ée]l[ée]charge[rz]?|installe[rz]?|d[ée]ploie[rz]?|compile[rz]?|github|git"
+    r")(?:$|[^a-zA-Z0-9_À-ÿ])",
+    re.IGNORECASE,
+)
+
 MOTS_COMPLEXES = re.compile(
     r"devoir|exercice|r[ée]dig|r[ée]daction|dissertation|synth[èe]se|commentaire|expos[ée]|lettre|fiche|"
     r"d[ée]montr|[ée]quation|calcul|r[ée]sou|probl[èe]me|flash ?card|quiz|qcm|r[ée]vision|"
     r"en d[ée]tail|d[ée]taill|[ée]tape par [ée]tape|corrig|explique|analyse|compare|argument",
-    re.IGNORECASE)
-MOTS_LOURDS = re.compile(
-    r"dissertation|tr[èe]s d[ée]taill|approfondi|complet.{0,40}(chaque|toutes?|tous)|plusieurs parties|"
-    r"rapport de stage|dossier complet|corrige (tout|toute|l'ensemble)",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
+RE_DEVOIR_LOURD = re.compile(
+    r"dissertation|synth[èe]se\s+compl[èe]te|commentaire\s+compos[ée]|expos[ée]|rapport\s+de\s+stage|"
+    r"dossier\s+complet|lettre\s+de\s+motivation|tr[èe]s\s+d[ée]taill|approfondi|"
+    r"plusieurs\s+parties|complet.{0,40}(?:chaque|toutes?|tous)|corrige\s+(?:tout|toute|l'ensemble)|"
+    r"(?:fais|faire|r[ée]dige|r[ée]diger)\s+(?:mon|le|tout\s+le|ce)\s+(?:devoir|dm|exercice\s+complet|travail)|"
+    r"(?:organise|planifie|pr[ée]pare)\s+(?:ma\s+semaine|mon\s+planning|toutes?\s+mes\s+r[ée]visions)",
+    re.IGNORECASE,
+)
+RE_SUIVI = re.compile(
+    r"^\s*(?:oui|ouais|ok(?:ay)?|d'accord|dac|non|vas[- ]?y|continue|fais[- ]?le|lance|go|merci|super|parfait|cool|"
+    r"et\s+|mais\s+|aussi\s+|en\s+fait|du\s+coup|sinon|explique\s+mieux|pr[ée]cise|d[ée]taille|"
+    r"pourquoi|comment\s+[çc]a|tu\s+peux|refais|corrige|v[ée]rifie|regarde|cherche|montre)",
+    re.IGNORECASE,
+)
 
 
-def choisir_niveau_auto(messages):
-    """Choisit le niveau d'après le dernier message de l'élève :
-    - « lourd » -> @Mentor (photo + analyse/correction, demande très longue ou travail multi-parties) ;
-    - « complexe » -> Gemini malin, réflexion medium (~4-6 s) ;
-    - sinon -> Gemini rapide, réflexion low (~2-3 s)."""
-    dernier = messages[-1]
+def detecter_mention_explicite(texte):
+    """Détecte une demande explicite de routage vers 'mentor' ou 'gemini' (ou None).
+    Si les deux apparaissent, privilégie une formulation d'intention puis la dernière mention."""
+    if not texte:
+        return None
+    ig = list(RE_INTENT_GEMINI.finditer(texte))
+    im = list(RE_INTENT_MENTOR.finditer(texte))
+    if ig or im:
+        fin_g = ig[-1].end() if ig else -1
+        fin_m = im[-1].end() if im else -1
+        return "mentor" if fin_m >= fin_g else "gemini"
+    mg = list(RE_MENTION_GEMINI.finditer(texte))
+    mm = list(RE_MENTION_MENTOR.finditer(texte))
+    if mg or mm:
+        fin_g = mg[-1].end() if mg else -1
+        fin_m = mm[-1].end() if mm else -1
+        return "mentor" if fin_m >= fin_g else "gemini"
+    return None
+
+
+def _tour_precedent_etait_mentor(messages):
+    """Indique si le tour précédent de la conversation a été traité par @Mentor."""
+    if len(messages) < 2:
+        return False
+    precedents = messages[:-1]
+    # 1. Source explicite envoyée par l'app iOS sur le dernier message assistant
+    for m in reversed(precedents):
+        if isinstance(m, dict) and m.get("role") in ("claude", "mentor"):
+            src = (m.get("source") or "").strip().lower()
+            if src == "mentor":
+                return True
+            if src == "gemini":
+                return False
+            break
+    # 2. Fallback si l'app ne fournit pas 'source' : inspecter le dernier message élève précédent
+    for m in reversed(precedents):
+        if isinstance(m, dict) and m.get("role") == "eleve":
+            t = (m.get("texte") or "").strip()
+            if detecter_mention_explicite(t) == "mentor":
+                return True
+            if RE_OUTILS_MENTOR.search(t) or RE_DEVOIR_LOURD.search(t):
+                return True
+            return False
+    return False
+
+
+def choisir_routage(messages, niveau_demande):
+    """Retourne (niveau_effectif, route, raison) de façon claire et prévisible."""
+    dernier = messages[-1] if isinstance(messages[-1], dict) else {}
     texte = (dernier.get("texte") or "").strip()
     image = bool(dernier.get("image"))
+    mention = detecter_mention_explicite(texte)
+
+    # 1. Modes manuels : respectés par défaut, surchargés uniquement par une mention explicite
+    if niveau_demande in NIVEAUX:
+        if mention:
+            return niveau_demande, mention, f"manuel+mention_{mention}"
+        route = "mentor" if niveau_demande in NIVEAUX_MENTOR else "gemini"
+        return niveau_demande, route, "manuel"
+
+    # 2. Mode auto : mention explicite prioritaire
+    if mention == "mentor":
+        niveau = "maximum" if len(texte) > 600 else "approfondi"
+        return niveau, "mentor", "auto_mention_mentor"
+    if mention == "gemini":
+        niveau = "approfondi" if (image or MOTS_COMPLEXES.search(texte) or len(texte) > 220) else (
+            "rapide" if len(texte) <= 80 else "equilibre"
+        )
+        return niveau, "gemini", "auto_mention_gemini"
+
+    # 3. Mode auto : requêtes nécessitant les outils de @Mentor (minipc, fichiers, web, agenda, messages...)
+    if RE_OUTILS_MENTOR.search(texte):
+        return "approfondi", "mentor", "auto_outils_mentor"
+
+    # 4. Mode auto : gros devoirs, organisation complète, long énoncé ou photo complexe
     complexe = bool(MOTS_COMPLEXES.search(texte))
-    if (image and complexe) or len(texte) > 600 or MOTS_LOURDS.search(texte):
-        return "maximum" if len(texte) > 600 else "approfondi", "lourd"
+    if RE_DEVOIR_LOURD.search(texte) or (image and complexe) or len(texte) > 450 or texte.count("?") >= 3:
+        niveau = "maximum" if len(texte) > 600 else "approfondi"
+        return niveau, "mentor", "auto_lourd"
+
+    # 5. Mode auto : continuité de conversation après @Mentor (suivi court/contextuel)
+    if _tour_precedent_etait_mentor(messages) and (len(texte) <= 140 or bool(RE_SUIVI.search(texte))):
+        return "approfondi", "mentor", "auto_suivi_mentor"
+
+    # 6. Mode auto : questions simples / moyennes -> Gemini rapide ou équilibré
     if image or complexe or len(texte) > 220:
-        return "approfondi", "complexe"
-    return "equilibre", "simple"
+        return "approfondi", "gemini", "auto_complexe_gemini"
+    if len(texte) <= 80:
+        return "rapide", "gemini", "auto_rapide_gemini"
+    return "equilibre", "gemini", "auto_equilibre_gemini"
 
 
 CONSIGNES = """Tu es Mentor, l'assistant personnel d'un élève de lycée professionnel (bac pro) dans son app Scolar. Tutoie-le.
@@ -87,7 +201,7 @@ CONSIGNES = """Tu es Mentor, l'assistant personnel d'un élève de lycée profes
   partage une information durable utile pour la suite (préférence d'explication, filière, objectif, difficulté récurrente,
   consigne permanente), ajoute tout à la fin de ta réponse une ligne au format exact :
   [MEMOIRE: fait court en une phrase]
-  (une ligne par fait, uniquement pour des informations durables, jamais pour une question ponctuelle)."""
+  (une ligne par fait, uniquement pour des informations durables, jamais pour une question ponctuelle ni une limite technique)."""
 
 OCCUPE = threading.Semaphore(2)
 PONT_DIR = os.environ.get("MENTOR_DIR", "/var/lib/pronote-mentor")
@@ -168,6 +282,34 @@ def ajouter_memoire(texte):
         return item, liste
 
 
+def modifier_memoire(mid, texte):
+    propre = re.sub(r"\s+", " ", (texte or "").strip())[:MEMOIRE_TEXTE_MAX]
+    if not isinstance(mid, str) or not mid.strip() or not propre:
+        return None, lire_memoires()
+    norm = _norm_memoire(propre)
+    with MEMOIRE_VERROU:
+        liste = _lire_memoires_brut()
+        cible = None
+        for m in liste:
+            if m["id"] == mid:
+                cible = m
+                break
+        if cible is None:
+            return None, liste
+        # Évite un doublon avec un autre souvenir existant
+        for m in liste:
+            if m["id"] != mid and _norm_memoire(m["texte"]) == norm:
+                liste = [x for x in liste if x["id"] != mid]
+                _sauver_memoires_brut(liste)
+                print(f"mémoire fusionnée ({mid} -> {m['id']})", flush=True)
+                return m, liste
+        cible["texte"] = propre
+        cible["date"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        _sauver_memoires_brut(liste)
+        print(f"mémoire modifiée ({mid}) : {propre[:80]}", flush=True)
+        return cible, liste
+
+
 def supprimer_memoire(mid):
     if not isinstance(mid, str) or not mid.strip():
         return False, lire_memoires()
@@ -219,21 +361,11 @@ def preparer(corps):
         contexte, messages = demande["contexte"], demande["messages"]
         if not isinstance(contexte, str) or not isinstance(messages, list) or not messages:
             raise Invalide
-        niveau = demande.get("niveau") or "auto"
-        if niveau not in NIVEAUX:
-            niveau = "auto"
-        route = "mentor" if niveau in NIVEAUX_MENTOR else "gemini"
-        if niveau == "auto":
-            niveau, categorie = choisir_niveau_auto(messages)
-            route = "mentor" if categorie == "lourd" else "gemini"
-            print(f"mode auto -> {categorie} : {niveau} via {route}", flush=True)
-        texte_dernier = (messages[-1].get("texte") or "") if isinstance(messages[-1], dict) else ""
-        if re.search(r"\b(mentor|jarvis)\b", texte_dernier, re.IGNORECASE):
-            route = "mentor"
-            print("mention mentor/jarvis -> bascule via mentor", flush=True)
-        elif re.search(r"\bgemini\b", texte_dernier, re.IGNORECASE):
-            route = "gemini"
-            print("mention gemini -> bascule via gemini", flush=True)
+        niveau_demande = demande.get("niveau") or "auto"
+        if niveau_demande not in NIVEAUX:
+            niveau_demande = "auto"
+        niveau, route, raison = choisir_routage(messages, niveau_demande)
+        print(f"routage ({raison}) -> {niveau} via {route}", flush=True)
         modele, effort = NIVEAUX[niveau]
         conv = []
         recents = messages[-20:]
@@ -291,7 +423,7 @@ def appeler(messages, modele, effort, dernier=True):
             headers={
                 "Authorization": f"Bearer {cle}",
                 "Content-Type": "application/json",
-                "User-Agent": "Scolar-Mentor/2.4",
+                "User-Agent": "Scolar-Mentor/2.5",
             },
             method="POST",
         )
@@ -380,7 +512,7 @@ def demander_mentor(demande):
         entete = os.environ.get("MENTOR_WEBHOOK_HEADER", "").strip() or "X-Scolar-Signature"
         req = urllib.request.Request(os.environ["MENTOR_WEBHOOK_URL"].strip(), data=charge, method="POST",
                                      headers={"Content-Type": "application/json", entete: f"t={ts},v1={sig}",
-                                              "User-Agent": "Scolar-Mentor/2.4"})
+                                              "User-Agent": "Scolar-Mentor/2.5"})
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 code = resp.status
@@ -571,6 +703,20 @@ def route_ajouter_memoire(corps):
     return 200, {"memoire": item, "memoires": liste}
 
 
+def route_modifier_memoire(corps):
+    try:
+        d = json.loads(corps)
+        mid, texte = d.get("id"), d.get("texte")
+        if not isinstance(mid, str) or not mid.strip() or not isinstance(texte, str) or not texte.strip():
+            return 400, {}
+    except (ValueError, TypeError, AttributeError):
+        return 400, {}
+    item, liste = modifier_memoire(mid, texte)
+    if item is None:
+        return 404, {"memoires": liste}
+    return 200, {"memoire": item, "memoires": liste}
+
+
 def route_supprimer_memoire(corps):
     try:
         d = json.loads(corps)
@@ -623,6 +769,8 @@ def traiter_requete(recu):
         return 200, {"memoires": lire_memoires()}
     if route == "memoire/ajouter":
         return route_ajouter_memoire(corps)
+    if route == "memoire/modifier":
+        return route_modifier_memoire(corps)
     if route == "memoire/supprimer":
         return route_supprimer_memoire(corps)
     return 404, {}
