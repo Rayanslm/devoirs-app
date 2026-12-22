@@ -13,6 +13,8 @@ if [ -e /etc/systemd/system/pronote-app-web.service ]; then
 fi
 
 install -d -m 755 /opt/pronote-app /etc/pronote-app
+getent group pronote-app >/dev/null || groupadd --system pronote-app
+install -d -o pronote-app -g pronote-app -m 2770 /var/lib/pronote-mentor /var/lib/pronote-mentor/requests /var/lib/pronote-mentor/responses
 install -m 644 export.py passerelle.py claude.py /opt/pronote-app/
 install -m 755 mon-pronote /usr/local/sbin/mon-pronote
 install -m 644 pronote-app-export.service pronote-app-export.timer pronote-app-maison.socket pronote-app-distance.socket \

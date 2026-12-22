@@ -4,6 +4,8 @@ Joignable seulement par la passerelle (prise locale).
 
 Aucun outil, ni fichier, ni serveur MCP : Mentor ne fait que répondre au texte (et aux photos d'exercices) reçus.
 """
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -11,6 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 BASE_URL = os.environ.get(
     "LLM_BASE_URL",
@@ -170,6 +173,80 @@ def demander(messages, modele, effort):
     raise RuntimeError("tous les modèles sont surchargés")
 
 
+# --- Pont @Mentor (Grok Bot) : webhook signé + réponse déposée par SSH dans /var/lib/pronote-mentor ---
+PONT_DIR = os.environ.get("MENTOR_DIR", "/var/lib/pronote-mentor")
+
+
+def pont_actif():
+    return bool(os.environ.get("MENTOR_WEBHOOK_URL", "").strip() and os.environ.get("MENTOR_WEBHOOK_SECRET", "").strip()
+                and os.environ.get("MENTOR_BACKEND", "").strip().lower() != "gemini")
+
+
+def _effacer(chemin):
+    try:
+        os.unlink(chemin)
+    except OSError:
+        pass
+
+
+def demander_mentor(demande):
+    """Renvoie la réponse de @Mentor, ou None (pour basculer sur Gemini)."""
+    rid = uuid.uuid4().hex
+    req_path = os.path.join(PONT_DIR, "requests", f"{rid}.json")
+    rep_path = os.path.join(PONT_DIR, "responses", f"{rid}.json")
+    debut = time.monotonic()
+    try:
+        tmp = req_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(demande, f, ensure_ascii=False)
+        os.chmod(tmp, 0o660)
+        os.replace(tmp, req_path)
+    except OSError as exc:
+        print(f"pont mentor : écriture requête impossible ({type(exc).__name__}), bascule Gemini", flush=True)
+        return None
+    try:
+        charge = json.dumps({"request_id": rid}, separators=(",", ":")).encode("utf-8")
+        ts = str(int(time.time()))
+        secret = os.environ["MENTOR_WEBHOOK_SECRET"].strip()
+        sig = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("utf-8") + charge, hashlib.sha256).hexdigest()
+        entete = os.environ.get("MENTOR_WEBHOOK_HEADER", "").strip() or "X-Scolar-Signature"
+        req = urllib.request.Request(os.environ["MENTOR_WEBHOOK_URL"].strip(), data=charge, method="POST",
+                                     headers={"Content-Type": "application/json", entete: f"t={ts},v1={sig}",
+                                              "User-Agent": "Scolar-Mentor/2.3"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                code = resp.status
+        except urllib.error.HTTPError as exc:
+            code = exc.code
+        if not 200 <= code < 300:
+            print(f"pont mentor {rid} : webhook HTTP {code}, bascule Gemini", flush=True)
+            return None
+        print(f"pont mentor {rid} : webhook HTTP {code}, attente de la réponse", flush=True)
+        limite = debut + float(os.environ.get("MENTOR_WEBHOOK_TIMEOUT", "90"))
+        while time.monotonic() < limite:
+            if os.path.exists(rep_path):
+                try:
+                    with open(rep_path, encoding="utf-8") as f:
+                        texte = json.load(f).get("reponse")
+                except (OSError, ValueError, AttributeError):
+                    time.sleep(0.25)
+                    continue
+                _effacer(rep_path)
+                if isinstance(texte, str) and texte.strip():
+                    print(f"pont mentor {rid} : réponse de @Mentor en {time.monotonic() - debut:.1f}s", flush=True)
+                    return texte.strip()
+                print(f"pont mentor {rid} : réponse vide, bascule Gemini", flush=True)
+                return None
+            time.sleep(0.25)
+        print(f"pont mentor {rid} : délai dépassé, bascule Gemini", flush=True)
+        return None
+    except (urllib.error.URLError, socket.timeout, TimeoutError, OSError, ValueError) as exc:
+        print(f"pont mentor {rid} : erreur {type(exc).__name__}, bascule Gemini", flush=True)
+        return None
+    finally:
+        _effacer(req_path)
+
+
 def repondre(question):
     if len(question) > TAILLE_MAX:
         return 413, {}
@@ -180,6 +257,13 @@ def repondre(question):
     if not OCCUPE.acquire(blocking=False):
         return 429, {}
     try:
+        if pont_actif():
+            d = json.loads(question)
+            texte = demander_mentor({"contexte": d["contexte"], "niveau": d.get("niveau", "approfondi"),
+                                     "messages": [{k: m[k] for k in ("role", "texte", "image") if k in m}
+                                                  for m in d["messages"][-20:]]})
+            if texte:
+                return 200, {"reponse": texte}
         return 200, {"reponse": demander(messages, modele, effort)}
     except (socket.timeout, TimeoutError):
         return 504, {}

@@ -1,5 +1,5 @@
 [Unit]
-Description=Mentor (Gemini) dans l'app iPhone (joignable seulement par la passerelle)
+Description=Mentor (pont @Mentor, secours Gemini) dans l'app iPhone (joignable seulement par la passerelle)
 Requires=pronote-app-claude.socket
 After=pronote-app-claude.socket network-online.target
 Wants=network-online.target
@@ -7,6 +7,10 @@ Wants=network-online.target
 [Service]
 User=1002
 EnvironmentFile=-/etc/pronote-app/llm.env
+EnvironmentFile=-/etc/pronote-app/mentor-webhook.env
+SupplementaryGroups=pronote-app
+UMask=0007
+ReadWritePaths=/var/lib/pronote-mentor
 ExecStart=/usr/bin/python3 -I /opt/pronote-app/claude.py
 Restart=on-failure
 RestartSec=5
