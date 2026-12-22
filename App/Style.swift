@@ -125,7 +125,7 @@ extension Color {
 
 /// Surface de carte native iOS avec bordure discrète (sans fond pastel criard).
 struct CartePastel: ViewModifier {
-    @Environment(.colorScheme) private var mode
+    @Environment(\.colorScheme) private var mode
     let code: String
     var rayon: CGFloat = 18
 
@@ -158,7 +158,7 @@ extension View {
 
 /// Apparition échelonnée discrète pour les sections d'écran.
 struct ApparitionSection: ViewModifier {
-    @Environment(.accessibilityReduceMotion) private var reduire
+    @Environment(\.accessibilityReduceMotion) private var reduire
     let index: Int
     @State private var apparu = false
 
@@ -176,7 +176,7 @@ struct ApparitionSection: ViewModifier {
 
 /// Bouton avec léger retour tactile au toucher (pour les tuiles et raccourcis).
 struct StyleBoutonRebond: ButtonStyle {
-    @Environment(.accessibilityReduceMotion) private var reduire
+    @Environment(\.accessibilityReduceMotion) private var reduire
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -188,7 +188,7 @@ struct StyleBoutonRebond: ButtonStyle {
 
 /// Pastille animée pour signaler un cours actuellement en cours.
 struct PastilleEnCours: View {
-    @Environment(.accessibilityReduceMotion) private var reduire
+    @Environment(\.accessibilityReduceMotion) private var reduire
     let couleur: Color
     @State private var pulse = false
 
