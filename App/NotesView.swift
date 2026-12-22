@@ -3,9 +3,11 @@ import SwiftUI
 
 struct NotesView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Binding var chemin: NavigationPath
+    @Binding var matiereAOuvrir: MoyenneMatiere?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $chemin) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     EtatPronote()
@@ -15,7 +17,13 @@ struct NotesView: View {
                                                    description: Text("Tes notes apparaîtront ici dès leur publication."))
                         } else {
                             CarteMoyenne(donnees: d)
-                            if !d.notes.isEmpty { BandeNotes(notes: Array(d.notes.prefix(10))) }
+                            if !d.notes.isEmpty {
+                                BandeNotes(notes: Array(d.notes.prefix(10))) { note in
+                                    if let m = pronote.matiere(pour: note) {
+                                        chemin.append(m)
+                                    }
+                                }
+                            }
                             Rubrique(titre: "Matières") {
                                 VStack(spacing: 0) {
                                     ForEach(d.moyennes.matieres) { m in
@@ -38,7 +46,16 @@ struct NotesView: View {
             .navigationDestination(for: MoyenneMatiere.self) { MatiereView(matiere: $0) }
             .avecReglages()
             .refreshable { await pronote.actualiser() }
+            .onAppear { consommerMatiereAOuvrir() }
+            .onChange(of: matiereAOuvrir) { _, _ in consommerMatiereAOuvrir() }
         }
+    }
+
+    private func consommerMatiereAOuvrir() {
+        guard let cible = matiereAOuvrir else { return }
+        matiereAOuvrir = nil
+        chemin = NavigationPath()
+        chemin.append(cible)
     }
 }
 
@@ -92,12 +109,12 @@ struct CarteMoyenne: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text(Format.moyenne(donnees.moyennes.generale))
-                            .font(.system(size: 44, weight: .black))
+                            .font(.system(size: 42, weight: .bold).monospacedDigit())
                             .contentTransition(.numericText())
-                        Text("/20").font(.title3.bold())
+                        Text("/20").font(.title3.weight(.semibold))
                     }
                     .foregroundStyle(teinte)
-                    Text("Moyenne générale").fontWeight(.bold)
+                    Text("Moyenne générale").font(.subheadline.weight(.semibold))
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
@@ -105,13 +122,13 @@ struct CarteMoyenne: View {
                         let diff = g - c
                         let signe = diff >= 0 ? "+" : ""
                         Text("\(signe)\(diff.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "fr_FR")))) vs classe")
-                            .font(.caption.weight(.heavy))
+                            .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(diff >= 0 ? .green : .orange)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
                             .background((diff >= 0 ? Color.green : Color.orange).opacity(0.14), in: .capsule)
                     }
-                    Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                    Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -120,38 +137,64 @@ struct CarteMoyenne: View {
             }
         }
         .padding(20)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28, style: .continuous))
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
     }
 }
 
-/// Dernières notes, à faire défiler.
+/// Dernières notes, à faire défiler et cliquables vers la matière.
 struct BandeNotes: View {
     let notes: [Note]
+    var onSelect: ((Note) -> Void)? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(notes) { n in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("\(Matiere.emoji(n.code)) \(n.matiere)").font(.subheadline.weight(.bold))
+                    let carteNote = VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Matiere.encre(n.code))
+                                .frame(width: 8, height: 8)
+                            Text(n.matiere)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Matiere.encre(n.code))
+                            Spacer(minLength: 4)
+                            if onSelect != nil {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
                         Text(n.commentaire.isEmpty ? Format.jourMois(n.jour) : n.commentaire)
-                            .font(.subheadline.weight(.heavy))
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(Color.primary)
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline, spacing: 1) {
                             if let v = n.note {
-                                Text(Format.note(v)).font(.title.weight(.black))
-                                Text("/\(Format.note(n.sur))").font(.subheadline.weight(.bold))
+                                Text(Format.note(v))
+                                    .font(.title2.bold().monospacedDigit())
+                                    .foregroundStyle(Matiere.encre(n.code))
+                                Text("/\(Format.note(n.sur))")
+                                    .font(.footnote.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             } else {
-                                Text(n.mention).font(.title3.weight(.black))
+                                Text(n.mention)
+                                    .font(.headline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
                     .lineLimit(1)
-                    .foregroundStyle(Matiere.encre(n.code))
                     .padding(14)
-                    .frame(width: 168, alignment: .leading)
-                    .pastel(n.code)
+                    .frame(width: 172, alignment: .leading)
+                    .pastel(n.code, rayon: 16)
                     .accessibilityElement(children: .combine)
+
+                    if let onSelect {
+                        Button { onSelect(n) } label: { carteNote }
+                            .buttonStyle(StyleBoutonRebond())
+                    } else {
+                        carteNote
+                    }
                 }
             }
         }
@@ -166,12 +209,12 @@ struct LigneMatiere: View {
         HStack(spacing: 12) {
             TuileEmoji(code: matiere.code)
             VStack(alignment: .leading, spacing: 1) {
-                Text(matiere.nom).font(.body.weight(.heavy)).multilineTextAlignment(.leading)
-                Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text(matiere.nom).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+                Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             Text(matiere.moyenne.map(Format.note) ?? "–")
-                .font(.title3.weight(.black))
+                .font(.title3.bold().monospacedDigit())
                 .foregroundStyle(Matiere.encre(matiere.code))
         }
         .padding(.vertical, 10)
@@ -206,15 +249,15 @@ struct LigneNote: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(note.commentaire.isEmpty ? "Contrôle" : note.commentaire).font(.body.weight(.bold))
+                Text(note.commentaire.isEmpty ? "Contrôle" : note.commentaire).font(.body.weight(.semibold))
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 if let valeur = note.note {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(Format.note(valeur)).font(.title3.weight(.black))
-                        Text("/\(Format.note(note.sur))").font(.subheadline.weight(.bold))
+                        Text(Format.note(valeur)).font(.title3.bold().monospacedDigit())
+                        Text("/\(Format.note(note.sur))").font(.footnote.weight(.medium).monospacedDigit())
                     }
                     .foregroundStyle(Matiere.encre(note.code))
                 } else {
@@ -250,12 +293,12 @@ struct MatiereView: View {
                 EnTeteCouleur(code: matiere.code) {
                     HStack(alignment: .bottom) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(matiere.nom).font(.largeTitle.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                            Text(matiere.nom).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                             Text("\(notes.count) note\(notes.count > 1 ? "s" : "")").font(.subheadline)
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(matiere.moyenne.map(Format.note) ?? "–").font(.system(size: 50, weight: .heavy))
+                            Text(matiere.moyenne.map(Format.note) ?? "–").font(.system(size: 46, weight: .bold).monospacedDigit())
                             Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.subheadline)
                         }
                     }

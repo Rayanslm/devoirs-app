@@ -163,6 +163,7 @@ struct ClaudeView: View {
                                suggestions: ["Organise ma semaine", "Que réviser en priorité ?", "Interroge-moi", "Explique-moi une notion"],
                                contexte: { ContexteClaude.general(store: store, pronote: pronote) })
                 .navigationTitle("Mentor")
+                .toolbar(.visible, for: .tabBar)
                 .avecReglages()
         }
     }
@@ -260,6 +261,11 @@ struct ConversationClaude: View {
                     Button("Nouvelle conversation", systemImage: "square.and.pencil") { claude.effacer(cle) }.disabled(attend)
                 }
             }
+            if saisie {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fermer le clavier", systemImage: "keyboard.chevron.compact.down") { saisie = false }
+                }
+            }
         }
     }
 
@@ -274,8 +280,8 @@ struct ConversationClaude: View {
                     .foregroundStyle(Color.claude)
                     .symbolEffect(.breathe)
             }
-            Text("Pose ta question").font(.title2.weight(.heavy))
-            Text("Gemini").font(.subheadline.weight(.bold)).foregroundStyle(Color.claude)
+            Text("Pose ta question").font(.title2.bold())
+            Text("Gemini").font(.subheadline.weight(.semibold)).foregroundStyle(Color.claude)
             Text("Mentor t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -293,7 +299,7 @@ struct ConversationClaude: View {
                     ForEach(suggestions, id: \.self) { s in
                         // « Vérifie ma réponse » attend un texte : on remplit le champ au lieu d'envoyer.
                         Button(s) { if s == "Vérifie ma réponse" { texte = s + " : "; saisie = true } else { envoyer(s) } }
-                            .font(.subheadline.weight(.bold))
+                            .font(.subheadline.weight(.medium))
                             .buttonStyle(.glass)
                             .controlSize(.large)
                             .disabled(attend)
@@ -340,7 +346,7 @@ struct ConversationClaude: View {
             }
         } label: {
             Label(niveau.nom, systemImage: niveau.symbole)
-                .font(.subheadline.weight(.heavy))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.claude)
         }
         .buttonStyle(.glass)
@@ -351,6 +357,8 @@ struct ConversationClaude: View {
 
     private func envoyer(_ question: String) {
         texte = ""
+        saisie = false
+        compteurEnvois += 1
         Task { await claude.envoyer(question, cle: cle, contexte: contexte()) }
     }
 }

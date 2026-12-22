@@ -27,7 +27,7 @@ struct CoursView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 20) {
                     EtatPronote()
                     if let jour {
                         bandeJours(jour)
@@ -39,11 +39,12 @@ struct CoursView: View {
                                                description: Text("Rien de prévu dans les trois prochaines semaines."))
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 24)
-                .animation(.spring(duration: 0.34, bounce: 0.14), value: jour)
+                .animation(.easeOut(duration: 0.24), value: jour)
             }
-            .background(Fond(gauche: Matiere.couleur("SC.PHYS.& PHYS.APPLI"), droite: Matiere.couleur("MATHEMATIQUES")))
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Cours")
             .navigationSubtitle(jour.map(Format.jourComplet) ?? "")
             .toolbar {
@@ -52,7 +53,7 @@ struct CoursView: View {
                         Button(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain") {
                             selectionner(defaut)
                         }
-                        .font(.subheadline.weight(.bold))
+                        .font(.subheadline.weight(.semibold))
                     }
                 }
             }
@@ -72,7 +73,7 @@ struct CoursView: View {
 
     private func selectionner(_ nouveau: Date) {
         if let courant = jour { avance = nouveau >= courant }
-        withAnimation(.spring(duration: 0.34, bounce: 0.16)) {
+        withAnimation(.easeOut(duration: 0.24)) {
             choix = nouveau
         }
     }
@@ -80,23 +81,35 @@ struct CoursView: View {
     private func bandeJours(_ actif: Date) -> some View {
         ScrollViewReader { defilement in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     ForEach(jours, id: \.self) { j in
                         let choisi = j == actif
+                        let aujourdhui = Calendar.current.isDateInToday(j)
                         Button { selectionner(j) } label: {
-                            VStack(spacing: 2) {
-                                Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR")))).font(.footnote)
-                                Text(j.formatted(.dateTime.day())).font(.title3.weight(.heavy))
+                            VStack(spacing: 6) {
+                                Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR"))).replacingOccurrences(of: ".", with: "").uppercased())
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(choisi ? Color.accentColor : (aujourdhui ? Color.accentColor : Color.secondary))
+                                Text(j.formatted(.dateTime.day()))
+                                    .font(.callout.weight(choisi || aujourdhui ? .semibold : .regular).monospacedDigit())
+                                    .foregroundStyle(choisi ? Color.white : (aujourdhui ? Color.accentColor : Color.primary))
+                                    .frame(width: 34, height: 34)
+                                    .background {
+                                        if choisi {
+                                            Circle()
+                                                .fill(Color.accentColor)
+                                                .matchedGeometryEffect(id: "jourActif", in: selecteurJour)
+                                        } else if aujourdhui {
+                                            Circle()
+                                                .fill(Color.accentColor.opacity(0.14))
+                                        }
+                                    }
+                                Circle()
+                                    .fill(choisi ? Color.accentColor : Color(.tertiaryLabel))
+                                    .frame(width: 4, height: 4)
                             }
-                            .foregroundStyle(choisi ? Color.white : Color.primary)
-                            .frame(minWidth: 62, minHeight: 58)
-                            .background {
-                                if choisi {
-                                    RoundedRectangle(cornerRadius: 21, style: .continuous)
-                                        .fill(Color.indigo)
-                                        .matchedGeometryEffect(id: "jourActif", in: selecteurJour)
-                                }
-                            }
+                            .frame(width: 48)
+                            .padding(.vertical, 8)
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
@@ -105,9 +118,13 @@ struct CoursView: View {
                         .id(j)
                     }
                 }
+                .padding(.horizontal, 8)
             }
-            .padding(4)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 25, style: .continuous))
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color(.separator).opacity(0.22), lineWidth: 0.5)
+            }
             .onAppear { defilement.scrollTo(actif, anchor: .center) }
             .onChange(of: actif) { _, nouveau in
                 withAnimation(.snappy) { defilement.scrollTo(nouveau, anchor: .center) }
@@ -123,7 +140,7 @@ struct ListeCours: View {
 
     var body: some View {
         TimelineView(.everyMinute) { temps in
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 ForEach(Array(cours.enumerated()), id: \.element.id) { i, c in
                     if pauses, let trou = pause(avant: i) { LignePause(debut: trou.debut, minutes: trou.minutes) }
                     LigneCours(cours: c, enCours: !c.annule && c.dateDebut <= temps.date && temps.date < c.dateFin, maintenant: temps.date)
@@ -147,17 +164,20 @@ struct LignePause: View {
     private var midi: Bool { (11...13).contains(Calendar.current.component(.hour, from: debut)) }
 
     var body: some View {
-        HStack {
-            Text(midi ? "🍽️ Pause de midi" : "☕️ Pause")
+        HStack(spacing: 6) {
+            Image(systemName: midi ? "fork.knife" : "cup.and.saucer")
+                .font(.caption)
+            Text(midi ? "Pause déjeuner" : "Pause")
             Spacer()
             Text(Format.duree(minutes))
+                .monospacedDigit()
         }
-        .font(.subheadline.weight(.bold))
+        .font(.footnote.weight(.medium))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .carte()
-        .padding(.leading, 62)
+        .padding(.vertical, 8)
+        .background(Color(.tertiarySystemGroupedBackground), in: .rect(cornerRadius: 12, style: .continuous))
+        .padding(.leading, 58)
     }
 }
 
@@ -180,61 +200,91 @@ struct LigneCours: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(spacing: 1) {
-                Text(Format.heure(cours.dateDebut)).fontWeight(.heavy)
-                Text(Format.heure(cours.dateFin)).font(.footnote).foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Format.heure(cours.dateDebut))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(enCours ? Matiere.encre(cours.code) : .primary)
+                Text(Format.heure(cours.dateFin))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            .font(.subheadline.monospacedDigit())
-            .frame(minWidth: 50)
+            .frame(width: 48, alignment: .trailing)
             if cours.annule { annule } else { carte }
         }
         .accessibilityElement(children: .combine)
     }
 
     private var carte: some View {
-        HStack(spacing: 12) {
-            Capsule().frame(width: 4)
-            VStack(alignment: .leading, spacing: 3) {
+        let accent = Matiere.encre(cours.code)
+        return HStack(spacing: 12) {
+            Capsule()
+                .fill(accent)
+                .frame(width: 3.5)
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(cours.matiere).font(.headline.weight(.heavy))
+                    Text(cours.matiere)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                     if enCours {
-                        PastilleEnCours(couleur: Matiere.encre(cours.code))
+                        PastilleEnCours(couleur: accent)
                     }
                 }
                 if !(cours.salle.isEmpty && cours.prof.isEmpty) {
                     HStack(spacing: 12) {
-                        if !cours.salle.isEmpty { Label(cours.salle, systemImage: "mappin.and.ellipse") }
-                        if !cours.prof.isEmpty { Label(cours.prof, systemImage: "person.fill") }
+                        if !cours.salle.isEmpty {
+                            Label(cours.salle, systemImage: "mappin.and.ellipse")
+                        }
+                        if !cours.prof.isEmpty {
+                            Label(cours.prof, systemImage: "person")
+                        }
                     }
                     .labelStyle(.titleAndIcon)
-                    .font(.subheadline.weight(.bold))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
-                Text(duree).font(.subheadline.weight(.semibold))
+                Text(duree)
+                    .font(.footnote.weight(.medium).monospacedDigit())
+                    .foregroundStyle(enCours ? accent : .secondary)
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Matiere.encre(cours.code))
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .fixedSize(horizontal: false, vertical: true)
-        .pastel(cours.code, rayon: 20)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
         .overlay {
-            if enCours {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Matiere.encre(cours.code), lineWidth: 2)
-            }
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(enCours ? accent.opacity(0.65) : Color(.separator).opacity(0.22), lineWidth: enCours ? 1.5 : 0.5)
         }
     }
 
     private var annule: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(cours.statut.isEmpty ? "Cours annulé" : cours.statut).font(.headline.weight(.heavy)).foregroundStyle(.red)
-            Text(cours.matiere).font(.subheadline.weight(.semibold)).strikethrough()
+        HStack(spacing: 12) {
+            Capsule()
+                .fill(Color.red.opacity(0.75))
+                .frame(width: 3.5)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(cours.statut.isEmpty ? "Cours annulé" : cours.statut)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+                Text(cours.matiere)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .strikethrough()
+            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12), in: .rect(cornerRadius: 20, style: .continuous))
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.75)
+        }
     }
 }

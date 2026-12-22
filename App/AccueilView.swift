@@ -6,6 +6,7 @@ struct AccueilView: View {
     @AppStorage("autoSyncReminders") private var autoSync = true
     @Environment(\.dynamicTypeSize) private var taille
     @Binding var onglet: Onglet
+    var ouvrirMatiere: (Note) -> Void = { _ in }
 
     private var salutation: String {
         let heure = Calendar.current.component(.hour, from: .now)
@@ -44,7 +45,7 @@ struct AccueilView: View {
                                     .font(.title2)
                                     .foregroundStyle(.green)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Tous tes devoirs sont faits !").font(.headline.weight(.heavy))
+                                    Text("Tous tes devoirs sont faits !").font(.headline.weight(.semibold))
                                     Text("Profite de ton temps libre ou révise avec Mentor.").font(.footnote).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
@@ -57,7 +58,7 @@ struct AccueilView: View {
                             Rubrique(titre: "Dernières notes", voirTout: {
                                 withAnimation(.snappy) { onglet = .notes }
                             }) {
-                                BandeNotes(notes: Array(notes.prefix(6)))
+                                BandeNotes(notes: Array(notes.prefix(6)), onSelect: ouvrirMatiere)
                             }
                             .apparitionSection(index: 2)
                         }
@@ -74,7 +75,7 @@ struct AccueilView: View {
             }
             .background(alignment: .top) {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [Matiere.teinte(0x1D2B7A), Matiere.teinte(0x3B3FC0), Matiere.teinte(0x6A4BD8)],
+                    LinearGradient(colors: [Matiere.teinte(0x1B264F), Matiere.teinte(0x27407C), Matiere.teinte(0x3957A8)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                         .frame(height: 460)
                     Color(.systemGroupedBackground)
@@ -98,10 +99,10 @@ struct AccueilView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Format.jourComplet(.now))
-                    .font(.subheadline.weight(.bold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.86))
                 Text(salutation)
-                    .font(.largeTitle.weight(.black))
+                    .font(.largeTitle.bold())
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -147,9 +148,9 @@ struct Raccourci: View {
         HStack(spacing: 10) {
             Text(emoji).font(.title2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(titre).font(.subheadline.weight(.heavy)).foregroundStyle(Color.black)
+                Text(titre).font(.subheadline.weight(.semibold)).foregroundStyle(Color.black)
                 Text(detail)
-                    .font(.footnote.weight(.semibold))
+                    .font(.footnote.weight(.medium).monospacedDigit())
                     .foregroundStyle(Color.black.opacity(0.72))
                     .contentTransition(.numericText())
             }
@@ -159,7 +160,7 @@ struct Raccourci: View {
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 60)
-        .background(Color.white.opacity(0.92), in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Color.white.opacity(0.94), in: .rect(cornerRadius: 16, style: .continuous))
         .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
         .accessibilityElement(children: .combine)
     }

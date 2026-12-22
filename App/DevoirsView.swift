@@ -86,7 +86,7 @@ struct DevoirsView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.aFaire.isEmpty ? "Tout est bouclé !" : "\(store.aFaire.count) devoir\(store.aFaire.count > 1 ? "s" : "") restant\(store.aFaire.count > 1 ? "s" : "")")
-                        .font(.headline.weight(.heavy))
+                        .font(.headline.weight(.semibold))
                         .contentTransition(.numericText())
                     Text("\(faits) sur \(store.devoirs.count) terminé\(faits > 1 ? "s" : "")")
                         .font(.footnote.weight(.semibold))
@@ -96,7 +96,7 @@ struct DevoirsView: View {
                 Spacer()
                 if !store.aFaire.isEmpty {
                     Label(Format.duree(store.totalMinutes), systemImage: "clock.fill")
-                        .font(.subheadline.weight(.heavy))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.indigo)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
@@ -121,7 +121,7 @@ struct DevoirsView: View {
                         withAnimation(.spring(duration: 0.3, bounce: 0.18)) { filtre = f }
                     } label: {
                         Text(f.rawValue)
-                            .font(.subheadline.weight(.bold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(actif ? .white : .primary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -173,9 +173,9 @@ struct CarteDevoir: View {
                         Text(devoir.texteJoursRestants)
                             .foregroundStyle(devoir.joursRestants <= 1 ? Color.red : Color.secondary)
                     }
-                    .font(.subheadline.weight(.heavy))
+                    .font(.subheadline.weight(.semibold))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(devoir.titre).font(.headline.weight(.heavy)).multilineTextAlignment(.leading)
+                        Text(devoir.titre).font(.headline.weight(.semibold)).multilineTextAlignment(.leading)
                         Text(detail).font(.subheadline.weight(.semibold))
                     }
                 }
@@ -186,7 +186,7 @@ struct CarteDevoir: View {
                 HStack {
                     Button { claudeOuvert = true } label: {
                         Label("Mentor", systemImage: "sparkles")
-                            .font(.subheadline.weight(.heavy))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.claude)
                             .frame(minHeight: 44)
                             .contentShape(.rect)
@@ -194,7 +194,7 @@ struct CarteDevoir: View {
                     Spacer()
                     Button { Task { await store.marquer(devoir, fait: true) } } label: {
                         Label("Terminer", systemImage: "checkmark")
-                            .font(.subheadline.weight(.heavy))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Matiere.encre(devoir.matierePronote))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
@@ -207,8 +207,8 @@ struct CarteDevoir: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .pastel(devoir.matierePronote, rayon: 24)
-        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir).fontDesign(.rounded) }
+        .pastel(devoir.matierePronote, rayon: 18)
+        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir) }
     }
 }
 

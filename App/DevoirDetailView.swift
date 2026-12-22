@@ -72,7 +72,7 @@ struct DevoirDetailView: View {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles").font(.title2)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Demander à Mentor").font(.headline.weight(.heavy))
+                    Text("Demander à Mentor").font(.headline.bold())
                     Text("Explique, interroge ou relit ton travail").font(.subheadline.weight(.semibold))
                 }
                 Spacer(minLength: 0)
@@ -83,7 +83,7 @@ struct DevoirDetailView: View {
             .background(Color.claude.opacity(0.13), in: .rect(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir).fontDesign(.rounded) }
+        .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir) }
         Section2(titre: "Consigne PRONOTE") {
             VStack(alignment: .leading, spacing: 10) {
                 if !consigneSansLiens.isEmpty { Text(consigneSansLiens) }
@@ -138,7 +138,7 @@ struct DevoirDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(devoir.matiere).font(.subheadline.weight(.semibold))
                 Text(devoir.titre)
-                    .font(.largeTitle.weight(.heavy))
+                    .font(.largeTitle.bold())
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("\(Format.jour(devoir.echeance)) · \(devoir.dureeTexte) · \(devoir.statut.texte)").font(.subheadline)

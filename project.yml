@@ -55,6 +55,8 @@ targets:
         NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes notes, tes cours et tes devoirs.
         NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
+        NSCalendarsFullAccessUsageDescription: Mon Pronote synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
+        NSCalendarsUsageDescription: Mon Pronote synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
     entitlements:
       path: App/Devoirs.entitlements
       properties:

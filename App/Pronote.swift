@@ -119,6 +119,7 @@ final class PronoteStore {
 
     var donnees: PronoteReponse?
     var etat = Etat.ok
+    var dernierBilanCalendrier: String?
     private var chargement = false
 
     private static var fichier: URL {
@@ -146,12 +147,40 @@ final class PronoteStore {
             synchroniserWidgets(recu)
             WidgetCenter.shared.reloadAllTimelines()
             etat = .ok
+            if UserDefaults.standard.bool(forKey: "autoSyncCalendar") {
+                await synchroniserCalendrier(silencieux: true)
+            }
         } catch Liaison.Erreur.nonAutorise {
             etat = .nonAutorise
         } catch Liaison.Erreur.refuse {
             etat = .refuse
         } catch {
             etat = .horsLigne
+        }
+    }
+
+    /// Synchronise les cours dans l'app Calendrier d'iOS.
+    @discardableResult
+    func synchroniserCalendrier(silencieux: Bool) async -> String? {
+        let cours = donnees?.cours ?? []
+        guard !cours.isEmpty else {
+            let msg = "Aucun cours à synchroniser"
+            if !silencieux { dernierBilanCalendrier = msg }
+            return silencieux ? nil : msg
+        }
+        let nom = UserDefaults.standard.string(forKey: "calendarName") ?? ""
+        do {
+            let b = try await CalendarSync.shared.synchroniser(cours, nomCalendrier: nom.isEmpty ? "Cours" : nom)
+            var parties: [String] = []
+            if b.crees > 0 { parties.append("\(b.crees) ajouté\(b.crees > 1 ? "s" : "")") }
+            if b.modifies > 0 { parties.append("\(b.modifies) mis à jour") }
+            if b.supprimes > 0 { parties.append("\(b.supprimes) supprimé\(b.supprimes > 1 ? "s" : "")") }
+            let msg = parties.isEmpty ? "Calendrier à jour" : "Calendrier : " + parties.joined(separator: ", ")
+            dernierBilanCalendrier = msg
+            return (!parties.isEmpty || !silencieux) ? msg : nil
+        } catch {
+            dernierBilanCalendrier = error.localizedDescription
+            return error.localizedDescription
         }
     }
 
@@ -189,6 +218,13 @@ final class PronoteStore {
 
     func notes(_ matiere: MoyenneMatiere) -> [Note] { (donnees?.notes ?? []).filter { $0.groupe == matiere.id } }
 
+    func matiere(pour note: Note) -> MoyenneMatiere? {
+        guard let matieres = donnees?.moyennes.matieres else { return nil }
+        return matieres.first(where: { $0.id == note.groupe })
+            ?? matieres.first(where: { $0.code == note.code })
+            ?? matieres.first(where: { $0.nom == note.matiere })
+    }
+
     var joursDeCours: [Date] {
         Set((donnees?.cours ?? []).map { Calendar.current.startOfDay(for: $0.dateDebut) }).sorted()
     }
@@ -196,7 +232,6 @@ final class PronoteStore {
     func cours(le jour: Date) -> [Cours] {
         (donnees?.cours ?? []).filter { Calendar.current.isDate($0.dateDebut, inSameDayAs: jour) }
     }
-
 
     /// Cours restants aujourd'hui, sinon ceux du prochain jour de classe.
     var prochainsCours: (jour: Date, cours: [Cours])? {

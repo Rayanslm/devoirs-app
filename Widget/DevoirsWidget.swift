@@ -121,19 +121,19 @@ struct DevoirsWidgetView: View {
             .containerBackground(for: .widget) { Color.clear }
         case .systemSmall:
             PetitDevoirsWidget(entry: entry)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondDevoirs(couleur: entry.devoirs.first?.couleurMatiere ?? .indigo)
                 }
         case .systemLarge:
             ListeDevoirsWidget(entry: entry, limite: 5, detaille: true)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondDevoirs(couleur: entry.devoirs.first?.couleurMatiere ?? .indigo)
                 }
         default:
             ListeDevoirsWidget(entry: entry, limite: 3, detaille: false)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondDevoirs(couleur: entry.devoirs.first?.couleurMatiere ?? .indigo)
                 }
@@ -161,7 +161,7 @@ struct PetitDevoirsWidget: View {
                         .background(d.couleurMatiere.opacity(0.18), in: .rect(cornerRadius: 9, style: .continuous))
                     Spacer(minLength: 4)
                     Text(d.texteJoursRestants)
-                        .font(.caption2.weight(.heavy))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(d.joursRestants <= 1 ? .white : .secondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
@@ -187,7 +187,7 @@ struct PetitDevoirsWidget: View {
                     }
                     if entry.devoirs.count > 1 {
                         Text("+\(entry.devoirs.count - 1)")
-                            .font(.caption2.weight(.heavy))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -214,7 +214,7 @@ struct ListeDevoirsWidget: View {
         VStack(alignment: .leading, spacing: detaille ? 11 : 8) {
             HStack(alignment: .center) {
                 Label("Devoirs", systemImage: "checklist")
-                    .font(.subheadline.weight(.heavy))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 if !entry.devoirs.isEmpty {
@@ -406,19 +406,19 @@ struct CoursWidgetView: View {
             .containerBackground(for: .widget) { Color.clear }
         case .systemSmall:
             PetitCoursWidget(entry: entry)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondCours(couleur: entry.prochain.map { Matiere.couleur($0.code) } ?? .indigo)
                 }
         case .systemLarge:
             ListeCoursWidget(entry: entry, limite: 5)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondCours(couleur: entry.prochain.map { Matiere.couleur($0.code) } ?? .indigo)
                 }
         default:
             ListeCoursWidget(entry: entry, limite: 3)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     fondCours(couleur: entry.prochain.map { Matiere.couleur($0.code) } ?? .indigo)
                 }
@@ -448,14 +448,14 @@ struct PetitCoursWidget: View {
                         .background(couleur.opacity(0.18), in: .rect(cornerRadius: 9, style: .continuous))
                     Spacer()
                     Text(estEnCours ? "EN COURS" : (entry.jour.map(Format.jourCourt) ?? ""))
-                        .font(.caption2.weight(.heavy))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(estEnCours ? .white : couleur)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(estEnCours ? couleur : couleur.opacity(0.15), in: .capsule)
                 }
                 Text(c.matiere)
-                    .font(.subheadline.weight(.heavy))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
                     .strikethrough(c.annule)
                 if c.annule {
@@ -506,7 +506,7 @@ struct ListeCoursWidget: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label(entry.jour.map(Format.jour) ?? "Emploi du temps", systemImage: "calendar")
-                    .font(.subheadline.weight(.heavy))
+                    .font(.subheadline.weight(.semibold))
                 Spacer()
                 if !entry.restants.isEmpty {
                     Text("\(entry.restants.count) cours")
@@ -535,7 +535,7 @@ struct ListeCoursWidget: View {
                     let estEnCours = entry.enCours?.id == c.id
                     HStack(spacing: 8) {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(WidgetFormat.heure(c.debut)).font(.caption2.weight(.heavy))
+                            Text(WidgetFormat.heure(c.debut)).font(.caption2.weight(.semibold))
                             Text(WidgetFormat.heure(c.fin)).font(.caption2).foregroundStyle(.secondary)
                         }
                         .monospacedDigit()
@@ -660,7 +660,7 @@ struct NotesWidgetView: View {
             .containerBackground(for: .widget) { Color.clear }
         case .systemSmall:
             PetitNotesWidget(entry: entry, teinte: teinte)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     ZStack {
                         Color(.systemBackground)
@@ -669,7 +669,7 @@ struct NotesWidgetView: View {
                 }
         default:
             MoyenNotesWidget(entry: entry, teinte: teinte)
-                .fontDesign(.rounded)
+                
                 .containerBackground(for: .widget) {
                     ZStack {
                         Color(.systemBackground)
@@ -688,7 +688,7 @@ struct PetitNotesWidget: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label("Moyenne", systemImage: "chart.bar.fill")
-                    .font(.caption.weight(.heavy))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(teinte)
                 Spacer()
             }
@@ -716,7 +716,7 @@ struct PetitNotesWidget: View {
                         Text(n.matiere).font(.caption2.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 2)
                         Text(n.note.map { "\(WidgetFormat.note($0))/\(WidgetFormat.note(n.sur))" } ?? n.mention)
-                            .font(.caption2.weight(.heavy))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(Matiere.couleur(n.code))
                     }
                     .padding(.horizontal, 7)
@@ -785,7 +785,7 @@ struct MoyenNotesWidget: View {
                                 .lineLimit(1)
                             Spacer(minLength: 4)
                             Text(n.note.map { "\(WidgetFormat.note($0))/\(WidgetFormat.note(n.sur))" } ?? n.mention)
-                                .font(.caption.weight(.heavy))
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(Matiere.couleur(n.code))
                         }
                         .padding(.horizontal, 8)
@@ -856,17 +856,17 @@ struct ResumeJourWidgetView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(WidgetFormat.jourComplet(entry.date))
-                        .font(.caption.weight(.heavy))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
                     Text("Mon Pronote")
-                        .font(.subheadline.weight(.black))
+                        .font(.subheadline.bold())
                         .foregroundStyle(.white)
                 }
                 Spacer()
                 if let m = entry.snapshot.moyenneGenerale {
                     Link(destination: URL(string: "devoirs://onglet/notes")!) {
                         Text("\(WidgetFormat.moyenne(m))/20")
-                            .font(.caption.weight(.black))
+                            .font(.caption.bold())
                             .foregroundStyle(Matiere.teinte(0x1D2B7A))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -887,7 +887,7 @@ struct ResumeJourWidgetView: View {
                 Link(destination: URL(string: "devoirs://onglet/cours")!) {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Cours", systemImage: "calendar")
-                            .font(.caption2.weight(.heavy))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.indigo)
                         if let c = entry.snapshot.prochainCours(a: entry.date) {
                             Text(c.matiere).font(.footnote.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
@@ -911,7 +911,7 @@ struct ResumeJourWidgetView: View {
                 Link(destination: aFaire.first.flatMap { URL(string: "devoirs://devoir/\($0.key)") } ?? URL(string: "devoirs://onglet/devoirs")!) {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Devoirs", systemImage: "checklist")
-                            .font(.caption2.weight(.heavy))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                         if let d = aFaire.first {
                             Text(d.titre).font(.footnote.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
@@ -934,7 +934,7 @@ struct ResumeJourWidgetView: View {
                 // Dernières notes + accès rapide Mentor
                 if !entry.snapshot.notes.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Dernières notes").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                        Text("Dernières notes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             ForEach(entry.snapshot.notes.prefix(3)) { n in
                                 Link(destination: URL(string: "devoirs://onglet/notes")!) {
@@ -944,7 +944,7 @@ struct ResumeJourWidgetView: View {
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                         Text(n.note.map { "\(WidgetFormat.note($0))/\(WidgetFormat.note(n.sur))" } ?? n.mention)
-                                            .font(.subheadline.weight(.black))
+                                            .font(.subheadline.bold())
                                             .foregroundStyle(Matiere.couleur(n.code))
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -973,7 +973,7 @@ struct ResumeJourWidgetView: View {
                 }
             }
         }
-        .fontDesign(.rounded)
+        
         .containerBackground(for: .widget) { Color(.systemBackground) }
         .widgetURL(URL(string: "devoirs://onglet/accueil"))
     }

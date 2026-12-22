@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Onglet: Hashable { case accueil, cours, devoirs, notes, claude }
 
@@ -10,35 +11,34 @@ struct Racine: View {
     @AppStorage("autoSyncReminders") private var autoSync = true
     @State private var onglet = Onglet.accueil
     @State private var cheminDevoirs = NavigationPath()
+    @State private var cheminNotes = NavigationPath()
+    @State private var matiereAOuvrir: MoyenneMatiere?
 
     var body: some View {
         TabView(selection: $onglet) {
             Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) {
-                AccueilView(onglet: $onglet)
-                    .transitionPage(actif: onglet == .accueil)
+                AccueilView(onglet: $onglet, ouvrirMatiere: ouvrirMatiere)
             }
             Tab("Cours", systemImage: "calendar", value: Onglet.cours) {
                 CoursView()
-                    .transitionPage(actif: onglet == .cours)
             }
             Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) {
                 DevoirsView(chemin: $cheminDevoirs)
-                    .transitionPage(actif: onglet == .devoirs)
             }
             Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) {
-                NotesView()
-                    .transitionPage(actif: onglet == .notes)
+                NotesView(chemin: $cheminNotes, matiereAOuvrir: $matiereAOuvrir)
             }
             Tab("Mentor", systemImage: "sparkles", value: Onglet.claude) {
                 ClaudeView()
-                    .transitionPage(actif: onglet == .claude)
             }
         }
-        .fontDesign(.rounded)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
         .sensoryFeedback(.selection, trigger: onglet)
         .modifier(AccessoireSession(store: store))
         .overlay(alignment: .top) { Bandeau() }
+        .onChange(of: onglet) { _, _ in
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .onOpenURL { url in
             gererLienProfond(url)
         }
@@ -52,30 +52,33 @@ struct Racine: View {
         }
     }
 
+    private func ouvrirMatiere(pour note: Note) {
+        if let cible = pronote.matiere(pour: note) {
+            matiereAOuvrir = cible
+        }
+        onglet = .notes
+    }
+
     private func gererLienProfond(_ url: URL) {
         switch url.host() {
         case "devoir":
             guard let cle = url.pathComponents.last,
                   let devoir = store.devoirs.first(where: { $0.key == cle }) else {
-                withAnimation(.snappy) { onglet = .devoirs }
+                onglet = .devoirs
                 return
             }
-            withAnimation(.snappy) {
-                onglet = .devoirs
-                cheminDevoirs = NavigationPath()
-                cheminDevoirs.append(devoir)
-            }
+            onglet = .devoirs
+            cheminDevoirs = NavigationPath()
+            cheminDevoirs.append(devoir)
         case "onglet":
             let cible = url.pathComponents.last?.lowercased() ?? ""
-            withAnimation(.snappy) {
-                switch cible {
-                case "accueil": onglet = .accueil
-                case "cours": onglet = .cours
-                case "devoirs": onglet = .devoirs
-                case "notes": onglet = .notes
-                case "mentor", "claude": onglet = .claude
-                default: break
-                }
+            switch cible {
+            case "accueil": onglet = .accueil
+            case "cours": onglet = .cours
+            case "devoirs": onglet = .devoirs
+            case "notes": onglet = .notes
+            case "mentor", "claude": onglet = .claude
+            default: break
             }
         default:
             break
@@ -150,7 +153,7 @@ extension View {
 
     /// Fond opaque du contenu : le verre est réservé à la navigation et aux commandes.
     func carte() -> some View {
-        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24, style: .continuous))
+        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -162,11 +165,11 @@ struct Rubrique<Contenu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(titre).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                Text(titre).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let voirTout {
                     Button("Tout voir", action: voirTout)
-                        .font(.subheadline.weight(.bold))
+                        .font(.subheadline.weight(.semibold))
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .tint(.secondary)

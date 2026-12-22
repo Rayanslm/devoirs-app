@@ -6,12 +6,15 @@ struct ReglagesView: View {
     @AppStorage("serverURL") private var serveur = ""
     @AppStorage("remindersList") private var liste = "Devoirs"
     @AppStorage("autoSyncReminders") private var autoSync = true
+    @AppStorage("calendarName") private var nomCalendrier = "Cours"
+    @AppStorage("autoSyncCalendar") private var autoSyncCalendrier = false
     @AppStorage("notifNouveaux") private var notifNouveaux = true
     @AppStorage("notifVeille") private var notifVeille = true
     @Environment(PronoteStore.self) private var pronote
     @State private var code = ""
     @State private var autorise = Liaison.autorise
     @State private var enCours = false
+    @State private var syncCalEnCours = false
     @State private var erreur: String?
 
     var body: some View {
@@ -32,6 +35,27 @@ struct ReglagesView: View {
                     Text("Rappels")
                 } footer: {
                     Text("Chaque devoir devient un rappel avec le temps estimé, la date de rendu et le lien vers le brouillon. Un devoir marqué fait dans PRONOTE est coché automatiquement.")
+                }
+
+                Section {
+                    Toggle("Synchroniser automatiquement", isOn: $autoSyncCalendrier)
+                        .onChange(of: autoSyncCalendrier) { _, active in
+                            if active { synchroniserCalendrier() }
+                        }
+                    TextField("Nom du calendrier", text: $nomCalendrier)
+                    Button {
+                        synchroniserCalendrier()
+                    } label: {
+                        Label("Synchroniser maintenant", systemImage: "calendar.badge.plus")
+                    }
+                    .disabled(syncCalEnCours)
+                    if let bilan = pronote.dernierBilanCalendrier {
+                        Text(bilan).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Calendrier")
+                } footer: {
+                    Text("Tes cours PRONOTE (horaires, salle, professeur et cours annulés) sont ajoutés dans un calendrier dédié visible dans l'app Calendrier.")
                 }
 
                 Section {
@@ -69,6 +93,17 @@ struct ReglagesView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("OK", systemImage: "checkmark") { dismiss() }
                 }
+            }
+        }
+    }
+
+    private func synchroniserCalendrier() {
+        guard !syncCalEnCours else { return }
+        syncCalEnCours = true
+        Task {
+            defer { syncCalEnCours = false }
+            if let msg = await pronote.synchroniserCalendrier(silencieux: false) {
+                store.afficher(msg)
             }
         }
     }
