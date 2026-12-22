@@ -211,7 +211,7 @@ struct ReglagesView: View {
                                     .frame(width: 30, height: 30)
                                 if actif {
                                     Circle()
-                                        .strokeBorder(.primary, lineWidth: 2.5)
+                                        .strokeBorder(Color.primary, lineWidth: 2.5)
                                         .frame(width: 38, height: 38)
                                 }
                             }

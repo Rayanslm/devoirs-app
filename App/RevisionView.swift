@@ -324,7 +324,7 @@ struct RevisionView: View {
             VStack(spacing: 16) {
                 Image(systemName: ratio >= 0.75 ? "trophy.fill" : "sparkles")
                     .font(.system(size: 50))
-                    .foregroundStyle(ratio >= 0.75 ? .orange : accent)
+                    .foregroundStyle(ratio >= 0.75 ? Color.orange : accent)
                 Text("Score : \(bonnesReponses) / \(questions.count)")
                     .font(Typo.titreEcran.monospacedDigit())
                 Text(ratio >= 0.75 ? "Excellent travail, tu maîtrises bien le sujet !" : "Bon entraînement ! Revois les fiches puis retente le quiz.")
@@ -378,7 +378,7 @@ struct RevisionView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Label(juste ? "Bonne réponse !" : "Pas tout à fait", systemImage: juste ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(juste ? .green : .red)
+                                .foregroundStyle(juste ? Color.green : Color.red)
                             if !q.explication.isEmpty {
                                 Text(q.explication)
                                     .font(.subheadline)
@@ -450,7 +450,7 @@ struct RevisionView: View {
                     .font(.caption.weight(.semibold))
                     .frame(width: 26, height: 26)
                     .background(bordure.opacity(repondu && (estCorrect || estSelectionne) ? 0.25 : 0.15), in: .circle)
-                    .foregroundStyle(repondu && (estCorrect || estSelectionne) ? bordure : .primary)
+                    .foregroundStyle(repondu && (estCorrect || estSelectionne) ? bordure : Color.primary)
                 Text(texte)
                     .font(.body)
                     .lineSpacing(2)

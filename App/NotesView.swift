@@ -54,7 +54,7 @@ struct NotesView: View {
                                              ? "\(aJustifier) à justifier · \(d.absences.count) abs. · \(d.retards.count) ret."
                                              : "\(d.absences.count) absence\(d.absences.count > 1 ? "s" : "") · \(d.retards.count) retard\(d.retards.count > 1 ? "s" : "")")
                                             .font(.footnote.monospacedDigit())
-                                            .foregroundStyle(aJustifier > 0 ? .orange : .secondary)
+                                            .foregroundStyle(aJustifier > 0 ? Color.orange : Color.secondary)
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right")

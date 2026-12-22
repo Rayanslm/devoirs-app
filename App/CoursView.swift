@@ -293,7 +293,7 @@ struct LigneCours: View {
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(estEpingle ? accent.opacity(0.18) : Color(.tertiarySystemFill), in: .capsule)
-                                .foregroundStyle(estEpingle ? accent : .secondary)
+                                .foregroundStyle(estEpingle ? accent : Color.secondary)
                         }
                         .buttonStyle(.plain)
                     }

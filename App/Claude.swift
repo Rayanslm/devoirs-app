@@ -137,8 +137,14 @@ final class ClaudeStore {
         sauvegarder()
     }
 
+    struct ResumeConversation: Identifiable {
+        let cle: String
+        let messages: [MessageClaude]
+        var id: String { cle }
+    }
+
     /// Liste des conversations non vides (générale en premier, puis devoirs).
-    var resumeConversations: [(cle: String, messages: [MessageClaude])] {
+    var resumeConversations: [ResumeConversation] {
         conversations
             .filter { !$0.value.isEmpty }
             .sorted { a, b in
@@ -146,7 +152,7 @@ final class ClaudeStore {
                 if b.key == Self.generale { return false }
                 return a.value.count > b.value.count
             }
-            .map { (cle: $0.key, messages: $0.value) }
+            .map { ResumeConversation(cle: $0.key, messages: $0.value) }
     }
 
     private func tronquer(_ cle: String) {
@@ -722,7 +728,7 @@ struct HistoriqueMentorSheet: View {
                     )
                 } else {
                     List {
-                        ForEach(claude.resumeConversations, id: \.cle) { item in
+                        ForEach(claude.resumeConversations) { item in
                             let estGenerale = item.cle == ClaudeStore.generale
                             let devoir = estGenerale ? nil : store.devoirs.first { $0.key == item.cle }
                             let titre = estGenerale ? "Discussion générale" : (devoir?.titre ?? "Devoir archivé")
