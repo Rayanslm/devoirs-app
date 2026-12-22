@@ -81,19 +81,19 @@ struct VieScolaireView: View {
                 titre: "Absences",
                 valeur: donnees.absences.count,
                 icone: "calendar.badge.exclamationmark",
-                couleur: donnees.absences.isEmpty ? .secondary : .indigo
+                couleur: donnees.absences.isEmpty ? .secondary : Color.accentColor
             )
             carteCompteur(
                 titre: "À justifier",
                 valeur: nbNonJustifiees,
                 icone: nbNonJustifiees == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                couleur: nbNonJustifiees == 0 ? .green : .orange
+                couleur: nbNonJustifiees == 0 ? Palette.succes : Palette.alerte
             )
             carteCompteur(
                 titre: "Retards",
                 valeur: donnees.retards.count,
                 icone: "clock.badge.exclamationmark",
-                couleur: donnees.retards.isEmpty ? .secondary : .blue
+                couleur: donnees.retards.isEmpty ? .secondary : Palette.cobalt
             )
         }
     }
@@ -204,7 +204,7 @@ struct VieScolaireView: View {
     }
 
     private func pastilleStatut(justifie: Bool, label: String) -> some View {
-        let couleur: Color = justifie ? .green : .orange
+        let couleur: Color = justifie ? Palette.succes : Palette.alerte
         return Label(label, systemImage: justifie ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
             .font(.caption.weight(.semibold))
             .foregroundStyle(couleur)

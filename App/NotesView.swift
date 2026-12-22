@@ -54,7 +54,7 @@ struct NotesView: View {
                                              ? "\(aJustifier) à justifier · \(d.absences.count) abs. · \(d.retards.count) ret."
                                              : "\(d.absences.count) absence\(d.absences.count > 1 ? "s" : "") · \(d.retards.count) retard\(d.retards.count > 1 ? "s" : "")")
                                             .font(.footnote.monospacedDigit())
-                                            .foregroundStyle(aJustifier > 0 ? Color.orange : Color.secondary)
+                                            .foregroundStyle(aJustifier > 0 ? Palette.alerte : Color.secondary)
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right")
@@ -218,10 +218,10 @@ struct CarteMoyenne: View {
                         Text("\(diff >= 0 ? "+" : "")\(Format.moyenne(diff))")
                             .font(.caption.weight(.bold).monospacedDigit())
                     }
-                    .foregroundStyle(diff >= 0 ? .green : .orange)
+                    .foregroundStyle(diff >= 0 ? Palette.succes : Palette.alerte)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background((diff >= 0 ? Color.green : Color.orange).opacity(0.14), in: .capsule)
+                    .background((diff >= 0 ? Palette.succes : Palette.alerte).opacity(0.14), in: .capsule)
                 }
             }
             if points.count > 1 {
@@ -269,7 +269,7 @@ struct CarteMoyenne: View {
                             let ecart = gen - obj
                             Text(ecart >= 0 ? "Atteint" : "\(Format.moyenne(ecart)) pt")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(ecart >= 0 ? .green : .secondary)
+                                .foregroundStyle(ecart >= 0 ? Palette.succes : .secondary)
                         } else {
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
@@ -278,7 +278,7 @@ struct CarteMoyenne: View {
                     }
                     if let obj = objectifs.objectifGlobal, let gen = donnees.moyennes.generale {
                         ProgressView(value: min(1, max(0, gen / obj)))
-                            .tint(gen >= obj ? .green : teinte)
+                            .tint(gen >= obj ? Palette.succes : teinte)
                     }
                 }
                 .contentShape(.rect)

@@ -54,7 +54,7 @@ struct AccueilView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: "checkmark.seal.fill")
                                     .font(.title2)
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(Palette.succes)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Tous tes devoirs sont faits !").font(Typo.titreCarte)
                                     Text("Profite de ton temps libre ou révise avec Mentor.").font(.footnote).foregroundStyle(.secondary)
@@ -178,10 +178,10 @@ struct AccueilView: View {
                             Spacer()
                             Text("\(Format.moyenne(gen)) / \(Format.moyenne(obj))")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(gen >= obj ? .green : Color.accentColor)
+                                .foregroundStyle(gen >= obj ? Palette.succes : Color.accentColor)
                         }
                         ProgressView(value: min(1, max(0, gen / obj)))
-                            .tint(gen >= obj ? .green : Color.accentColor)
+                            .tint(gen >= obj ? Palette.succes : Color.accentColor)
                     }
                     .padding(12)
                     .carte()

@@ -272,7 +272,7 @@ struct FocusSessionView: View {
     }
 
     private var vueMinuteur: some View {
-        let couleurActuelle: Color = phase == .pause ? .green : couleurTheme
+        let couleurActuelle: Color = phase == .pause ? Palette.succes : couleurTheme
         return VStack(spacing: 28) {
             if let d = devoirActuel, phase == .focus {
                 Text("\(d.matiere) · \(d.titre)")
@@ -342,7 +342,7 @@ struct FocusSessionView: View {
         VStack(spacing: 20) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 56))
-                .foregroundStyle(.green)
+                .foregroundStyle(Palette.succes)
 
             VStack(spacing: 4) {
                 Text("Session terminée")
@@ -363,11 +363,11 @@ struct FocusSessionView: View {
                         .frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .tint(Palette.succes)
             } else if devoirMarqueFait {
                 Label("Devoir coché comme terminé", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Palette.succes)
             }
 
             HStack(spacing: 12) {
@@ -379,7 +379,7 @@ struct FocusSessionView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .tint(Palette.succes)
 
                 Button {
                     phase = .reglage

@@ -23,74 +23,98 @@ struct CoursView: View {
         return jourParDefaut
     }
 
+    private var indexJourActif: Int? {
+        guard let jour else { return nil }
+        return jours.firstIndex(of: jour)
+    }
+
+    private var peutAllerPrecedent: Bool {
+        guard let idx = indexJourActif else { return false }
+        return idx > 0
+    }
+
+    private var peutAllerSuivant: Bool {
+        guard let idx = indexJourActif else { return false }
+        return idx < jours.count - 1
+    }
+
     private var peutRevenirParDefaut: Bool {
         guard let jour, let defaut = jourParDefaut else { return false }
         return jour != defaut
     }
 
-    private var bindingJour: Binding<Date> {
-        Binding(
-            get: { jour ?? .distantPast },
-            set: { nouveau in
-                guard jours.contains(nouveau) else { return }
-                choix = nouveau
-            }
-        )
-    }
-
     var body: some View {
         NavigationStack {
-            Group {
-                if !jours.isEmpty {
-                    TabView(selection: bindingJour) {
-                        ForEach(jours, id: \.self) { j in
-                            ScrollView {
-                                VStack(spacing: 12) {
-                                    EtatPronote()
-                                    ListeCours(cours: pronote.cours(le: j))
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.top, 14)
-                                .padding(.bottom, 28)
-                            }
-                            .refreshable { await pronote.actualiser() }
-                            .tag(j)
+            ScrollView {
+                VStack(spacing: 14) {
+                    EtatPronote()
+
+                    if let actif = jour {
+                        bandeJours(actif)
+
+                        let coursDuJour = pronote.cours(le: actif)
+                        if coursDuJour.isEmpty {
+                            ContentUnavailableView(
+                                "Aucun cours ce jour",
+                                systemImage: "calendar",
+                                description: Text("Rien de prévu pour cette journée.")
+                            )
+                            .padding(.top, 24)
+                        } else {
+                            ListeCours(cours: coursDuJour)
+                                .id(actif)
+                                .transition(.opacity)
                         }
+                    } else if pronote.donnees != nil {
+                        ContentUnavailableView(
+                            "Aucun cours",
+                            systemImage: "calendar",
+                            description: Text("Rien de prévu dans les trois prochaines semaines.")
+                        )
+                        .padding(.top, 28)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if let actif = jour {
-                            bandeSuperieure(actif)
-                        }
-                    }
-                } else if pronote.donnees != nil {
-                    ScrollView {
-                        VStack(spacing: 12) {
-                            EtatPronote()
-                            ContentUnavailableView("Aucun cours", systemImage: "calendar",
-                                                   description: Text("Rien de prévu dans les trois prochaines semaines."))
-                                .padding(.top, 28)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 12)
-                    }
-                    .refreshable { await pronote.actualiser() }
-                } else {
-                    ScrollView {
-                        EtatPronote()
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                    }
-                    .refreshable { await pronote.actualiser() }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
+            .simultaneousGesture(gesteChangementJour)
+            .refreshable { await pronote.actualiser() }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Cours")
+            .navigationSubtitle(jour.map { Format.jourComplet($0).capitalized } ?? "")
+            .toolbar {
+                if peutRevenirParDefaut, let defaut = jourParDefaut {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain") {
+                            selectionner(defaut)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
             .avecReglages()
             .sensoryFeedback(.selection, trigger: jour)
             .onAppear { consommerJourDemande() }
             .onChange(of: jourDemande) { _, _ in consommerJourDemande() }
         }
+    }
+
+    private var gesteChangementJour: some Gesture {
+        DragGesture(minimumDistance: 30, coordinateSpace: .local)
+            .onEnded { valeur in
+                let dx = valeur.translation.width
+                let dy = valeur.translation.height
+                guard abs(dx) > 65, abs(dx) > abs(dy) * 2.2 else { return }
+                allerAuJour(decalage: dx < 0 ? 1 : -1)
+            }
+    }
+
+    private func allerAuJour(decalage: Int) {
+        guard let idx = indexJourActif else { return }
+        let cible = idx + decalage
+        guard jours.indices.contains(cible) else { return }
+        selectionner(jours[cible])
     }
 
     private func consommerJourDemande() {
@@ -103,87 +127,88 @@ struct CoursView: View {
     }
 
     private func selectionner(_ nouveau: Date) {
-        withAnimation(.snappy(duration: 0.28)) {
+        withAnimation(.snappy(duration: 0.25)) {
             choix = nouveau
         }
     }
 
-    private func bandeSuperieure(_ actif: Date) -> some View {
+    private func bandeJours(_ actif: Date) -> some View {
         let nbActifs = pronote.cours(le: actif).filter { !$0.annule }.count
 
-        return VStack(spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(Format.jourComplet(actif).capitalized)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if nbActifs > 0 {
-                    Text(nbActifs == 1 ? "1 cours" : "\(nbActifs) cours")
-                        .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color(.tertiarySystemFill), in: .capsule)
-                }
-
-                Spacer(minLength: 8)
-
-                if peutRevenirParDefaut, let defaut = jourParDefaut {
-                    Button {
-                        selectionner(defaut)
-                    } label: {
-                        Text(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.accentColor.opacity(0.12), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-
-            bandeJours(actif)
-                .padding(.bottom, 8)
-        }
-        .background(.bar)
-        .overlay(alignment: .bottom) {
-            Divider().opacity(0.5)
-        }
-    }
-
-    @ViewBuilder
-    private func bandeJours(_ actif: Date) -> some View {
-        if horizontalSizeClass == .regular && jours.count <= 10 {
+        return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                ForEach(jours, id: \.self) { j in
-                    piluleJour(j, actif: actif, largeur: 56)
+                Button {
+                    allerAuJour(decalage: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 28, height: 28)
+                        .background(Color(.tertiarySystemFill), in: .circle)
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(peutAllerPrecedent ? Color.primary : Color(.quaternaryLabel))
+                .disabled(!peutAllerPrecedent)
+                .accessibilityLabel("Jour précédent")
+
+                Spacer(minLength: 4)
+
+                Text(nbActifs == 0 ? "Aucun cours" : (nbActifs == 1 ? "1 cours" : "\(nbActifs) cours"))
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(.tertiarySystemFill), in: .capsule)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    allerAuJour(decalage: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .frame(width: 28, height: 28)
+                        .background(Color(.tertiarySystemFill), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(peutAllerSuivant ? Color.primary : Color(.quaternaryLabel))
+                .disabled(!peutAllerSuivant)
+                .accessibilityLabel("Jour suivant")
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity)
-        } else {
-            ScrollViewReader { defilement in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(jours, id: \.self) { j in
-                            piluleJour(j, actif: actif, largeur: 48)
+            .padding(.horizontal, 12)
+
+            if horizontalSizeClass == .regular && jours.count <= 10 {
+                HStack(spacing: 8) {
+                    ForEach(jours, id: \.self) { j in
+                        piluleJour(j, actif: actif, largeur: 56)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+            } else {
+                ScrollViewReader { defilement in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(jours, id: \.self) { j in
+                                piluleJour(j, actif: actif, largeur: 48)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .onAppear { defilement.scrollTo(actif, anchor: .center) }
+                    .onChange(of: actif) { _, nouveau in
+                        withAnimation(.snappy(duration: 0.25)) {
+                            defilement.scrollTo(nouveau, anchor: .center)
                         }
                     }
-                    .padding(.horizontal, 14)
-                }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .onAppear { defilement.scrollTo(actif, anchor: .center) }
-                .onChange(of: actif) { _, nouveau in
-                    withAnimation(.snappy(duration: 0.28)) {
-                        defilement.scrollTo(nouveau, anchor: .center)
-                    }
                 }
             }
+        }
+        .padding(.vertical, 10)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color(.separator).opacity(0.22), lineWidth: 0.5)
         }
     }
 
@@ -393,12 +418,12 @@ struct LigneCours: View {
     private var annule: some View {
         HStack(spacing: 12) {
             Capsule()
-                .fill(Color.red.opacity(0.75))
+                .fill(Palette.danger.opacity(0.75))
                 .frame(width: 3.5)
             VStack(alignment: .leading, spacing: 3) {
                 Text(cours.statut.isEmpty ? "Cours annulé" : cours.statut)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Palette.danger)
                 Text(cours.matiere)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -412,7 +437,7 @@ struct LigneCours: View {
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.75)
+                .strokeBorder(Palette.danger.opacity(0.25), lineWidth: 0.75)
         }
     }
 }

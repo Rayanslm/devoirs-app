@@ -123,15 +123,15 @@ struct DevoirsView: View {
                 if !store.aFaire.isEmpty {
                     Label(Format.duree(store.totalMinutes), systemImage: "clock.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.indigo)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
-                        .background(Color.indigo.opacity(0.12), in: .capsule)
+                        .background(Color.accentColor.opacity(0.12), in: .capsule)
                         .contentTransition(.numericText())
                 }
             }
             ProgressView(value: ratio)
-                .tint(store.aFaire.isEmpty ? .green : .indigo)
+                .tint(store.aFaire.isEmpty ? Palette.succes : Color.accentColor)
                 .animation(.spring(duration: 0.4), value: ratio)
         }
         .padding(16)
@@ -154,7 +154,7 @@ struct DevoirsView: View {
                             .background {
                                 if actif {
                                     Capsule()
-                                        .fill(Color.indigo)
+                                        .fill(Color.accentColor)
                                         .matchedGeometryEffect(id: "filtreActif", in: selecteurFiltre)
                                 } else {
                                     Capsule().fill(Color(.secondarySystemGroupedBackground))
@@ -197,7 +197,7 @@ struct CarteDevoir: View {
                         Text(devoir.matiere).foregroundStyle(Matiere.encre(devoir.matierePronote))
                         Spacer(minLength: 8)
                         Text(devoir.texteJoursRestants)
-                            .foregroundStyle(devoir.joursRestants <= 1 ? Color.red : Color.secondary)
+                            .foregroundStyle(devoir.joursRestants <= 1 ? Palette.danger : Color.secondary)
                     }
                     .font(.subheadline.weight(.semibold))
                     VStack(alignment: .leading, spacing: 2) {
@@ -245,7 +245,7 @@ struct LigneTerminee: View {
     var body: some View {
         HStack(spacing: 8) {
             Button { Task { await store.marquer(devoir, fait: false) } } label: {
-                Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(.green).frame(width: 44, height: 44)
+                Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(Palette.succes).frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .disabled(!store.peutRouvrir(devoir))
@@ -284,7 +284,7 @@ struct VideCarte: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: message.icone).font(.largeTitle).foregroundStyle(.green)
+            Image(systemName: message.icone).font(.largeTitle).foregroundStyle(Palette.succes)
             Text(message.titre).font(.headline)
             Text(message.detail)
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -325,7 +325,7 @@ struct Avancement: View {
     var body: some View {
         VStack(spacing: 8) {
             if let etapes = store.progression(devoir) {
-                ProgressView(value: Double(etapes.faites), total: Double(etapes.total)).tint(.blue)
+                ProgressView(value: Double(etapes.faites), total: Double(etapes.total)).tint(Color.accentColor)
                 HStack {
                     Text("\(etapes.faites) sur \(etapes.total)")
                         .contentTransition(.numericText())

@@ -236,7 +236,7 @@ struct SimulateurNoteView: View {
 
     private func badgeDelta(_ delta: Double) -> some View {
         let positif = delta >= 0
-        let couleur: Color = abs(delta) < 0.005 ? .secondary : (positif ? .green : .orange)
+        let couleur: Color = abs(delta) < 0.005 ? .secondary : (positif ? Palette.succes : Palette.alerte)
         return Text("\(positif ? "+" : "")\(Format.moyenne(delta))")
             .font(.caption.weight(.bold).monospacedDigit())
             .foregroundStyle(couleur)

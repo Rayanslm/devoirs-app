@@ -1053,7 +1053,7 @@ struct ConversationClaude: View {
             .onChange(of: claude.messages(cle).count) { withAnimation { defilement.scrollTo("fin", anchor: .bottom) } }
             .onChange(of: attend) { withAnimation { defilement.scrollTo("fin", anchor: .bottom) } }
         }
-        .background(Fond(gauche: .orange, droite: Color.claude))
+        .background(Fond(gauche: Color.accentColor, droite: Palette.mentor))
         .safeAreaInset(edge: .bottom) { barre }
         .sensoryFeedback(.impact(weight: .light), trigger: compteurEnvois)
         .photosPicker(isPresented: $photothequeOuverte, selection: $photoSelection, matching: .images)
@@ -1290,9 +1290,9 @@ struct ConversationClaude: View {
                 Button("Envoyer", systemImage: "arrow.up") { envoyer(texte) }
                     .labelStyle(.iconOnly)
                     .font(.headline)
-                    .foregroundStyle(Color(.systemBackground))
+                    .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(Color.claude, in: .circle)
+                    .background(Palette.bulleMentor, in: .circle)
                     .buttonStyle(.plain)
                     .opacity(peutEnvoyer ? 1 : 0.4)
                     .disabled(!peutEnvoyer)
@@ -1453,17 +1453,17 @@ struct BulleClaude: View {
                                 .opacity(0.85)
                         }
                     }
-                    .foregroundStyle(Color(.systemBackground))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.claude.opacity(0.85), in: .capsule)
+                    .background(Palette.bulleMentor.opacity(0.9), in: .capsule)
                 }
                 if !message.texte.isEmpty {
                     Text(message.texte)
-                        .foregroundStyle(Color(.systemBackground))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 15)
                         .padding(.vertical, 11)
-                        .background(Color.claude, in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22))
+                        .background(Palette.bulleMentor, in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22))
                 }
             }
             .contentShape(.rect)
@@ -1531,7 +1531,7 @@ struct BulleClaude: View {
                     } label: {
                         Label(copie ? "Copié" : "Copier", systemImage: copie ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(copie ? .green : .secondary)
+                            .foregroundStyle(copie ? Palette.succes : .secondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -1856,7 +1856,7 @@ struct MemoireMentorSheet: View {
                     Section {
                         HStack {
                             Label(erreur, systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Palette.alerte)
                             Spacer()
                             Button("Réessayer") {
                                 Task { await claude.chargerMemoires() }
@@ -1931,7 +1931,7 @@ struct MemoireMentorSheet: View {
                                     texteEdition = souvenir.texte
                                     souvenirAEditer = souvenir
                                 }
-                                .tint(.orange)
+                                .tint(Palette.mentor)
                             }
                         }
                     }
@@ -2016,7 +2016,7 @@ struct BadgeSourceIA: View {
                     .foregroundStyle(Color.claude)
             } else {
                 EtoileGemini()
-                    .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .fill(LinearGradient(colors: [Palette.cobalt, Palette.mentor], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 11, height: 11)
             }
             Text(estMentor ? "Mentor" : "Gemini")

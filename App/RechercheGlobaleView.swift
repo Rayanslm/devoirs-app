@@ -114,11 +114,11 @@ struct RechercheGlobaleSheet: View {
                                                 .lineLimit(1)
                                             Text("\(d.matiere) · \(Format.jour(d.echeance))")
                                                 .font(.caption)
-                                                .foregroundStyle(d.fait ? .green : .secondary)
+                                                .foregroundStyle(d.fait ? Palette.succes : .secondary)
                                         }
                                         Spacer()
                                         if d.fait {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.succes)
                                         }
                                     }
                                 }
@@ -203,7 +203,7 @@ struct RechercheGlobaleSheet: View {
                                                 .strikethrough(c.annule)
                                             Text("\(Format.jour(c.dateDebut)) · \(Format.heure(c.dateDebut))–\(Format.heure(c.dateFin))\(c.salle.isEmpty ? "" : " · Salle \(c.salle)")")
                                                 .font(.caption)
-                                                .foregroundStyle(c.annule ? .red : .secondary)
+                                                .foregroundStyle(c.annule ? Palette.danger : .secondary)
                                         }
                                     }
                                 }

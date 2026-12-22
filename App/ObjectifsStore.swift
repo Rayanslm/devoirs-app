@@ -20,8 +20,8 @@ enum TendanceNotes: Equatable {
 
     var couleur: Color {
         switch self {
-        case .hausse: return .green
-        case .baisse: return .orange
+        case .hausse: return Palette.succes
+        case .baisse: return Palette.alerte
         case .stable: return .secondary
         case .insuffisant: return .secondary
         }
@@ -229,7 +229,7 @@ struct EditionObjectifSheet: View {
                              ? "+\(Format.moyenne(ecart)) pt au-dessus de ta moyenne actuelle"
                              : "Objectif déjà atteint (actuelle : \(Format.moyenne(actuelle))/20)")
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(ecart > 0.05 ? Color.secondary : Color.green)
+                            .foregroundStyle(ecart > 0.05 ? Color.secondary : Palette.succes)
                     }
                 }
                 .padding(.top, 12)
@@ -334,7 +334,7 @@ struct ObjectifMatiereCard: View {
                 if let moy = actuelle {
                     let ratio = min(1, max(0, moy / obj))
                     ProgressView(value: ratio)
-                        .tint(moy >= obj ? .green : encre)
+                        .tint(moy >= obj ? Palette.succes : encre)
                 }
 
                 HStack {
@@ -378,15 +378,15 @@ struct ObjectifMatiereCard: View {
         if requise <= 0 {
             Label("Même avec 0/20, tu restes au-dessus de \(Format.moyenne(objectif))/20.", systemImage: "checkmark.seal.fill")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.green)
+                .foregroundStyle(Palette.succes)
         } else if requise > 20 {
             Label("Pour atteindre \(Format.moyenne(objectif))/20 en un seul contrôle (coef. \(coefTexte)), il faudrait \(Format.moyenne(requise))/20. Vise plusieurs contrôles ou un plus gros coef.", systemImage: "info.circle.fill")
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Palette.alerte)
         } else if let moy = actuelle, moy >= objectif {
             Label("Objectif atteint ! Maintiens au moins \(Format.moyenne(requise))/20 (coef. \(coefTexte)) pour rester à \(Format.moyenne(objectif))/20.", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.green)
+                .foregroundStyle(Palette.succes)
         } else {
             HStack(spacing: 8) {
                 Image(systemName: "flag.checkered")

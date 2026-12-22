@@ -55,12 +55,18 @@ enum CouleurAccent: String, CaseIterable, Identifiable {
 
     var couleur: Color {
         switch self {
-        case .indigo: return Color(red: 0.31, green: 0.36, blue: 0.88)
-        case .bleu: return Color(red: 0.08, green: 0.45, blue: 0.92)
-        case .emeraude: return Color(red: 0.07, green: 0.62, blue: 0.46)
-        case .corail: return Color(red: 0.88, green: 0.36, blue: 0.25)
-        case .violet: return Color(red: 0.56, green: 0.30, blue: 0.88)
-        case .graphite: return Color(red: 0.34, green: 0.38, blue: 0.45)
+        case .indigo: return Palette.indigo
+        case .bleu: return Palette.cobalt
+        case .emeraude: return Palette.succes
+        case .corail: return Color(uiColor: UIColor { mode in
+            mode.userInterfaceStyle == .dark ? UIColor(red: 0.95, green: 0.53, blue: 0.43, alpha: 1)
+                                             : UIColor(red: 0.82, green: 0.34, blue: 0.25, alpha: 1)
+        })
+        case .violet: return Palette.mentor
+        case .graphite: return Color(uiColor: UIColor { mode in
+            mode.userInterfaceStyle == .dark ? UIColor(red: 0.63, green: 0.67, blue: 0.74, alpha: 1)
+                                             : UIColor(red: 0.34, green: 0.38, blue: 0.46, alpha: 1)
+        })
         }
     }
 }
@@ -115,12 +121,56 @@ extension Matiere {
     }
 }
 
-extension Color {
-    /// Terre cuite, réservée à Mentor.
-    static let claude = Color(uiColor: UIColor { mode in
-        mode.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.69, blue: 0.56, alpha: 1)
-                                         : UIColor(red: 0.69, green: 0.29, blue: 0.157, alpha: 1)
+/// Palette sémantique unifiée de Scolar, équilibrée en mode clair et mode sombre.
+enum Palette {
+    /// Indigo signature de Scolar.
+    static let indigo = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.49, green: 0.55, blue: 1.00, alpha: 1)
+                                         : UIColor(red: 0.27, green: 0.33, blue: 0.84, alpha: 1)
     })
+
+    /// Iris-violet subtil réservé à Mentor (harmonisé avec l'indigo Scolar).
+    static let mentor = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.64, green: 0.58, blue: 1.00, alpha: 1)
+                                         : UIColor(red: 0.39, green: 0.33, blue: 0.82, alpha: 1)
+    })
+
+    /// Fond plein pour les bulles utilisateur et le bouton d'envoi de Mentor (contraste blanc AA+).
+    static let bulleMentor = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.32, blue: 0.82, alpha: 1)
+                                         : UIColor(red: 0.36, green: 0.30, blue: 0.80, alpha: 1)
+    })
+
+    /// Bleu cobalt secondaire (informations, retards, dégradé IA).
+    static let cobalt = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.62, blue: 1.00, alpha: 1)
+                                         : UIColor(red: 0.14, green: 0.40, blue: 0.80, alpha: 1)
+    })
+
+    /// Vert sauge/émeraude (objectifs atteints, devoirs terminés, tendances positives).
+    static let succes = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.28, green: 0.78, blue: 0.54, alpha: 1)
+                                         : UIColor(red: 0.12, green: 0.54, blue: 0.36, alpha: 1)
+    })
+
+    /// Ambre doux (alertes modérées, baisses, éléments à justifier).
+    static let alerte = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.94, green: 0.67, blue: 0.31, alpha: 1)
+                                         : UIColor(red: 0.72, green: 0.42, blue: 0.08, alpha: 1)
+    })
+
+    /// Carmin net (cours annulés, urgences J-1, erreurs).
+    static let danger = Color(uiColor: UIColor { mode in
+        mode.userInterfaceStyle == .dark ? UIColor(red: 0.95, green: 0.42, blue: 0.42, alpha: 1)
+                                         : UIColor(red: 0.78, green: 0.22, blue: 0.22, alpha: 1)
+    })
+}
+
+extension Color {
+    /// Accent de Mentor (iris-violet harmonisé avec la palette Scolar).
+    static let mentor = Palette.mentor
+    /// Alias historique conservé pour compatibilité interne.
+    static let claude = Palette.mentor
 }
 
 /// Surface de carte native iOS avec bordure discrète (sans fond pastel criard).

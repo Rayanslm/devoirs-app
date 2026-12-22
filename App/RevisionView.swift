@@ -428,8 +428,8 @@ struct RevisionView: View {
 
         let fond: Color = {
             guard repondu else { return Color(.secondarySystemGroupedBackground) }
-            if estCorrect { return Color.green.opacity(0.12) }
-            if estSelectionne { return Color.red.opacity(0.12) }
+            if estCorrect { return Palette.succes.opacity(0.12) }
+            if estSelectionne { return Palette.danger.opacity(0.12) }
             return Color(.secondarySystemGroupedBackground)
         }()
 
@@ -458,9 +458,9 @@ struct RevisionView: View {
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
                 if repondu && estCorrect {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.succes)
                 } else if repondu && estSelectionne {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.danger)
                 }
             }
             .padding(14)
