@@ -7,6 +7,7 @@ Aucun outil, ni fichier, ni serveur MCP : Mentor ne fait que répondre au texte 
 import hashlib
 import hmac
 import json
+import re
 import os
 import socket
 import threading
@@ -36,6 +37,35 @@ NIVEAUX = {
     "approfondi": (os.environ.get("LLM_MODEL_APPROFONDI", MODELE_MALIN), "medium"),
     "maximum": (os.environ.get("LLM_MODEL_MAXIMUM", MODELE_MALIN), "high"),
 }
+# Niveaux envoyés au pont @Mentor (lent ~30 s mais le plus poussé) ; les autres répondent en direct via Gemini.
+NIVEAUX_MENTOR = ("approfondi", "maximum")
+
+# --- Mode auto : heuristique transparente pour choisir vitesse / réflexion ---
+MOTS_COMPLEXES = re.compile(
+    r"devoir|exercice|r[ée]dig|r[ée]daction|dissertation|synth[èe]se|commentaire|expos[ée]|lettre|fiche|"
+    r"d[ée]montr|[ée]quation|calcul|r[ée]sou|probl[èe]me|flash ?card|quiz|qcm|r[ée]vision|"
+    r"en d[ée]tail|d[ée]taill|[ée]tape par [ée]tape|corrig|explique|analyse|compare|argument",
+    re.IGNORECASE)
+MOTS_LOURDS = re.compile(
+    r"dissertation|tr[èe]s d[ée]taill|approfondi|complet.{0,40}(chaque|toutes?|tous)|plusieurs parties|"
+    r"rapport de stage|dossier complet|corrige (tout|toute|l'ensemble)",
+    re.IGNORECASE)
+
+
+def choisir_niveau_auto(messages):
+    """Choisit le niveau d'après le dernier message de l'élève :
+    - « lourd » -> @Mentor (photo + analyse/correction, demande très longue ou travail multi-parties) ;
+    - « complexe » -> Gemini malin, réflexion medium (~4-6 s) ;
+    - sinon -> Gemini rapide, réflexion low (~2-3 s)."""
+    dernier = messages[-1]
+    texte = (dernier.get("texte") or "").strip()
+    image = bool(dernier.get("image"))
+    complexe = bool(MOTS_COMPLEXES.search(texte))
+    if (image and complexe) or len(texte) > 600 or MOTS_LOURDS.search(texte):
+        return "maximum" if len(texte) > 600 else "approfondi", "lourd"
+    if image or complexe or len(texte) > 220:
+        return "approfondi", "complexe"
+    return "equilibre", "simple"
 
 CONSIGNES = """Tu es Mentor, l'assistant personnel d'un élève de lycée professionnel (bac pro) dans son app Scolar. Tutoie-le.
 - Réponds en français simple, clair et concis, en Markdown léger (gras, listes ; pas de titres).
@@ -64,9 +94,17 @@ def preparer(corps):
     try:
         demande = json.loads(corps)
         contexte, messages = demande["contexte"], demande["messages"]
-        modele, effort = NIVEAUX[demande.get("niveau", "approfondi")]
         if not isinstance(contexte, str) or not isinstance(messages, list) or not messages:
             raise Invalide
+        niveau = demande.get("niveau") or "auto"
+        if niveau not in NIVEAUX:
+            niveau = "auto"
+        route = "mentor" if niveau in NIVEAUX_MENTOR else "gemini"
+        if niveau == "auto":
+            niveau, categorie = choisir_niveau_auto(messages)
+            route = "mentor" if categorie == "lourd" else "gemini"
+            print(f"mode auto -> {categorie} : {niveau} via {route}", flush=True)
+        modele, effort = NIVEAUX[niveau]
         conv = []
         recents = messages[-20:]
         for idx, m in enumerate(recents):
@@ -98,7 +136,7 @@ def preparer(corps):
         raise Invalide from exc
     contexte = contexte.replace("</donnees>", "")
     system = f"{CONSIGNES}\n\n<donnees>\n{contexte}\n</donnees>"
-    return [{"role": "system", "content": system}, *conv], modele, effort
+    return [{"role": "system", "content": system}, *conv], modele, effort, niveau, route
 
 
 def appeler(messages, modele, effort, dernier=True):
@@ -251,15 +289,16 @@ def repondre(question):
     if len(question) > TAILLE_MAX:
         return 413, {}
     try:
-        messages, modele, effort = preparer(question)
+        messages, modele, effort, niveau, route = preparer(question)
     except Invalide:
         return 400, {}
     if not OCCUPE.acquire(blocking=False):
         return 429, {}
     try:
-        if pont_actif():
+        print(f"niveau {niveau} -> {route} ({modele}/{effort})", flush=True)
+        if route == "mentor" and pont_actif():
             d = json.loads(question)
-            texte = demander_mentor({"contexte": d["contexte"], "niveau": d.get("niveau", "approfondi"),
+            texte = demander_mentor({"contexte": d["contexte"], "niveau": niveau,
                                      "messages": [{k: m[k] for k in ("role", "texte", "image") if k in m}
                                                   for m in d["messages"][-20:]]})
             if texte:

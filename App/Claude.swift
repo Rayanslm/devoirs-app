@@ -21,13 +21,14 @@ struct MessageClaude: Identifiable, Hashable, Codable {
 
 /// Temps de réflexion laissé à Mentor (Gemini).
 enum Intelligence: String, CaseIterable, Identifiable {
-    case rapide, equilibre, approfondi, maximum
+    case auto, rapide, equilibre, approfondi, maximum
 
     static let cle = "intelligenceClaude"
     var id: String { rawValue }
 
     var nom: String {
         switch self {
+        case .auto: return "Auto"
         case .rapide: return "Rapide"
         case .equilibre: return "Équilibré"
         case .approfondi: return "Approfondi"
@@ -37,6 +38,7 @@ enum Intelligence: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
+        case .auto: return "Rapide ou approfondi selon la tâche"
         case .rapide: return "Questions simples"
         case .equilibre: return "Explications de cours"
         case .approfondi: return "Exercices et corrections"
@@ -46,6 +48,7 @@ enum Intelligence: String, CaseIterable, Identifiable {
 
     var symbole: String {
         switch self {
+        case .auto: return "wand.and.stars"
         case .rapide: return "hare.fill"
         case .equilibre: return "scale.3d"
         case .approfondi: return "brain"
@@ -178,7 +181,7 @@ final class ClaudeStore {
         }
         let question = try JSONSerialization.data(withJSONObject: [
             "contexte": contexte,
-            "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.approfondi.rawValue,
+            "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.auto.rawValue,
             "messages": payloadMessages,
         ])
         let statut: Int, data: Data
@@ -306,7 +309,7 @@ struct ConversationClaude: View {
     let cle: String
     let suggestions: [String]
     let contexte: () -> String
-    @AppStorage(Intelligence.cle) private var niveau = Intelligence.approfondi
+    @AppStorage(Intelligence.cle) private var niveau = Intelligence.auto
     @State private var texte = ""
     @State private var compteurEnvois = 0
     @State private var photoSelection: PhotosPickerItem?
