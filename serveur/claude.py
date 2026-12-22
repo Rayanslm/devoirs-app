@@ -302,8 +302,8 @@ def repondre(question):
                                      "messages": [{k: m[k] for k in ("role", "texte", "image") if k in m}
                                                   for m in d["messages"][-20:]]})
             if texte:
-                return 200, {"reponse": texte}
-        return 200, {"reponse": demander(messages, modele, effort)}
+                return 200, {"reponse": texte, "source": "mentor", "mode_effectif": niveau}
+        return 200, {"reponse": demander(messages, modele, effort), "source": "gemini", "mode_effectif": niveau}
     except (socket.timeout, TimeoutError):
         return 504, {}
     except LimiteAtteinte as exc:

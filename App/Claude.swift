@@ -10,9 +10,12 @@ struct MessageClaude: Identifiable, Hashable, Codable {
     let auteur: Auteur
     let texte: String
     var imageBase64: String?
+    /// IA ayant répondu ("gemini" ou "mentor") ; nil pour les anciens messages.
+    var source: String?
 
-    init(id: UUID = UUID(), auteur: Auteur, texte: String, imageBase64: String? = nil) {
+    init(id: UUID = UUID(), auteur: Auteur, texte: String, imageBase64: String? = nil, source: String? = nil) {
         self.id = id
+        self.source = source
         self.auteur = auteur
         self.texte = texte
         self.imageBase64 = imageBase64
@@ -109,8 +112,8 @@ final class ClaudeStore {
         enAttente.insert(cle)
         defer { enAttente.remove(cle) }
         do {
-            let reponse = try await appeler(messages(cle), contexte: contexte)
-            let msg = MessageClaude(auteur: .claude, texte: reponse)
+            let (reponse, source) = try await appeler(messages(cle), contexte: contexte)
+            let msg = MessageClaude(auteur: .claude, texte: reponse, source: source)
             nouveauxIds.insert(msg.id)
             withAnimation(.snappy) {
                 conversations[cle, default: []].append(msg)
@@ -170,7 +173,7 @@ final class ClaudeStore {
 
     private struct ErreurClaude: Error { let message: String }
 
-    private func appeler(_ messages: [MessageClaude], contexte: String) async throws -> String {
+    private func appeler(_ messages: [MessageClaude], contexte: String) async throws -> (String, String?) {
         let recents = Array(messages.suffix(20))
         let payloadMessages: [[String: Any]] = recents.enumerated().map { idx, m in
             var obj: [String: Any] = ["role": m.auteur.rawValue, "texte": m.texte]
@@ -194,7 +197,8 @@ final class ClaudeStore {
         }
         switch statut {
         case 200:
-            return try JSONDecoder().decode([String: String].self, from: data)["reponse"] ?? ""
+            let objet = try JSONDecoder().decode([String: String].self, from: data)
+            return (objet["reponse"] ?? "", objet["source"])
         case 413:
             throw ErreurClaude(message: "Le message ou la photo est trop lourd. Essaie avec une image plus légère ou une nouvelle conversation.")
         case 429:
@@ -627,6 +631,9 @@ struct BulleClaude: View {
             .padding(.leading, 50)
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if let source = message.source {
+                    BadgeSourceIA(source: source)
+                }
                 MarkdownView(animer && !reduireAnimations ? texteVisible : message.texte, cle: "claude")
                     .textSelection(.enabled)
                 HStack {
@@ -792,5 +799,51 @@ struct HistoriqueMentorSheet: View {
                 }
             }
         }
+    }
+}
+
+
+/// Étoile à 4 branches façon logo Gemini.
+struct EtoileGemini: Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        var p = Path()
+        p.move(to: CGPoint(x: c.x, y: c.y - r))
+        p.addQuadCurve(to: CGPoint(x: c.x + r, y: c.y), control: c)
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y + r), control: c)
+        p.addQuadCurve(to: CGPoint(x: c.x - r, y: c.y), control: c)
+        p.addQuadCurve(to: CGPoint(x: c.x, y: c.y - r), control: c)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Pastille indiquant quelle IA a répondu (Gemini ou @Mentor).
+struct BadgeSourceIA: View {
+    let source: String
+
+    private var estMentor: Bool { source == "mentor" }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if estMentor {
+                Image(systemName: "brain.head.profile")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.claude)
+            } else {
+                EtoileGemini()
+                    .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 11, height: 11)
+            }
+            Text(estMentor ? "Mentor" : "Gemini")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color(.tertiarySystemFill), in: .capsule)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(estMentor ? "Réponse de Mentor" : "Réponse de Gemini")
     }
 }
