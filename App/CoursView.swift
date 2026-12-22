@@ -2,10 +2,8 @@ import SwiftUI
 
 struct CoursView: View {
     @Environment(PronoteStore.self) private var pronote
-    @Environment(\.accessibilityReduceMotion) private var reduire
     @Namespace private var selecteurJour
     @State private var choix: Date?
-    @State private var avance = true
 
     private var jours: [Date] { pronote.joursDeCours }
 
@@ -24,25 +22,53 @@ struct CoursView: View {
         return jour != defaut
     }
 
+    private var bindingJour: Binding<Date> {
+        Binding(
+            get: { jour ?? .distantPast },
+            set: { nouveau in
+                guard jours.contains(nouveau) else { return }
+                choix = nouveau
+            }
+        )
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 0) {
+                VStack(spacing: 12) {
                     EtatPronote()
-                    if let jour {
-                        bandeJours(jour)
-                        ListeCours(cours: pronote.cours(le: jour))
-                            .id(jour)
-                            .transition(transitionJour)
-                    } else if pronote.donnees != nil {
-                        ContentUnavailableView("Aucun cours", systemImage: "calendar",
-                                               description: Text("Rien de prévu dans les trois prochaines semaines."))
+                    if let actif = jour {
+                        bandeJours(actif)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-                .padding(.bottom, 24)
-                .animation(.easeOut(duration: 0.24), value: jour)
+                .padding(.bottom, 10)
+
+                if !jours.isEmpty {
+                    TabView(selection: bindingJour) {
+                        ForEach(jours, id: \.self) { j in
+                            ScrollView {
+                                ListeCours(cours: pronote.cours(le: j))
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 24)
+                            }
+                            .refreshable { await pronote.actualiser() }
+                            .tag(j)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                } else if pronote.donnees != nil {
+                    ScrollView {
+                        ContentUnavailableView("Aucun cours", systemImage: "calendar",
+                                               description: Text("Rien de prévu dans les trois prochaines semaines."))
+                            .padding(.top, 40)
+                    }
+                    .refreshable { await pronote.actualiser() }
+                } else {
+                    Spacer()
+                }
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Cours")
@@ -58,22 +84,12 @@ struct CoursView: View {
                 }
             }
             .avecReglages()
-            .sensoryFeedback(.selection, trigger: choix)
-            .refreshable { await pronote.actualiser() }
+            .sensoryFeedback(.selection, trigger: jour)
         }
     }
 
-    private var transitionJour: AnyTransition {
-        if reduire { return .opacity }
-        return .asymmetric(
-            insertion: .move(edge: avance ? .trailing : .leading).combined(with: .opacity),
-            removal: .move(edge: avance ? .leading : .trailing).combined(with: .opacity)
-        )
-    }
-
     private func selectionner(_ nouveau: Date) {
-        if let courant = jour { avance = nouveau >= courant }
-        withAnimation(.easeOut(duration: 0.24)) {
+        withAnimation(.snappy(duration: 0.28)) {
             choix = nouveau
         }
     }
