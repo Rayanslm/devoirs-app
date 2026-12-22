@@ -12,13 +12,40 @@ struct MessageClaude: Identifiable, Hashable, Codable {
     var imageBase64: String?
     /// IA ayant répondu ("gemini" ou "mentor") ; nil pour les anciens messages.
     var source: String?
+    /// Souvenirs enregistrés automatiquement pendant cette réponse.
+    var memoiresAjoutees: [String]?
 
-    init(id: UUID = UUID(), auteur: Auteur, texte: String, imageBase64: String? = nil, source: String? = nil) {
+    init(id: UUID = UUID(), auteur: Auteur, texte: String, imageBase64: String? = nil, source: String? = nil, memoiresAjoutees: [String]? = nil) {
         self.id = id
         self.source = source
         self.auteur = auteur
         self.texte = texte
         self.imageBase64 = imageBase64
+        self.memoiresAjoutees = memoiresAjoutees
+    }
+}
+
+struct SouvenirMentor: Identifiable, Codable, Hashable {
+    let id: String
+    let texte: String
+    let date: String
+}
+
+/// Maintient une tâche arrière-plan UIKit le temps d'un envoi ou d'un sondage.
+@MainActor
+private final class RelaisArrierePlan {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    init(_ nom: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: nom) { [weak self] in
+            Task { @MainActor in self?.terminer() }
+        }
+    }
+
+    func terminer() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
@@ -67,12 +94,45 @@ final class ClaudeStore {
     /// Clé de la conversation générale ; les autres sont les clés des devoirs.
     static let generale = "general"
     private static let maxMessagesParConv = 60
+    private static let cleJobs = "mentorJobsEnCours"
+    private static let dureeMaxJob: TimeInterval = 300
+
+    private struct JobEnCours: Codable {
+        let jobId: String
+        let debut: Date
+    }
+
+    private struct ReponseDemarrer: Decodable {
+        let job_id: String
+    }
+
+    private struct ReponseJob: Decodable {
+        let statut: String
+        let reponse: String?
+        let source: String?
+        let mode_effectif: String?
+        let memoires_ajoutees: [String]?
+        let erreur: String?
+        let code: Int?
+    }
+
+    private struct ReponseMemoires: Decodable {
+        let memoires: [SouvenirMentor]
+    }
 
     private(set) var conversations: [String: [MessageClaude]] = [:]
     private(set) var enAttente: Set<String> = []
     private(set) var erreurs: [String: String] = [:]
     /// Messages nouvellement reçus pendant cette session (pour l'affichage progressif).
     private(set) var nouveauxIds: Set<UUID> = []
+
+    /// Mémoire persistante partagée avec le mini-PC.
+    private(set) var memoires: [SouvenirMentor] = []
+    private(set) var chargementMemoires = false
+    private(set) var erreurMemoire: String?
+
+    private var jobsEnCours: [String: JobEnCours] = [:]
+    private var tachesPolling: [String: Task<Void, Never>] = [:]
 
     private static var fichierHistorique: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -85,12 +145,44 @@ final class ClaudeStore {
            let charge = try? JSONDecoder().decode([String: [MessageClaude]].self, from: data) {
             conversations = charge
         }
+        if let data = UserDefaults.standard.data(forKey: Self.cleJobs),
+           let jobs = try? JSONDecoder().decode([String: JobEnCours].self, from: data) {
+            let maintenant = Date.now
+            jobsEnCours = jobs.filter { maintenant.timeIntervalSince($0.value.debut) < Self.dureeMaxJob }
+            sauvegarderJobs()
+            for cle in jobsEnCours.keys {
+                enAttente.insert(cle)
+            }
+            if !jobsEnCours.isEmpty {
+                Task { @MainActor in
+                    self.reprendreEnCours()
+                }
+            }
+        }
     }
 
     func messages(_ cle: String) -> [MessageClaude] { conversations[cle] ?? [] }
 
     func marquerAnime(_ id: UUID) {
         nouveauxIds.remove(id)
+    }
+
+    /// Reprend le suivi des réponses IA lancées avant un passage en arrière-plan ou un redémarrage.
+    func reprendreEnCours() {
+        let maintenant = Date.now
+        for (cle, job) in jobsEnCours {
+            if maintenant.timeIntervalSince(job.debut) >= Self.dureeMaxJob {
+                retirerJob(cle)
+                enAttente.remove(cle)
+                erreurs[cle] = "Mentor a mis trop de temps à répondre. Réessaie."
+                continue
+            }
+            erreurs[cle] = nil
+            enAttente.insert(cle)
+            if tachesPolling[cle] == nil {
+                lancerPolling(cle: cle, job: job)
+            }
+        }
     }
 
     func envoyer(_ texte: String, imageBase64: String? = nil, cle: String, contexte: String) async {
@@ -105,25 +197,254 @@ final class ClaudeStore {
         await demander(cle: cle, contexte: contexte)
     }
 
-    /// Redemande une réponse au dernier message, après une erreur.
+    /// Redemande une réponse au dernier message, après une erreur (ou reprend le job déjà lancé s'il est encore frais).
     func demander(cle: String, contexte: String) async {
         guard !enAttente.contains(cle), messages(cle).last?.auteur == .eleve else { return }
         erreurs[cle] = nil
+
+        // Si un job récent existe déjà pour cette conversation (ex. micro-coupure réseau), on reprend son suivi.
+        if let job = jobsEnCours[cle], Date.now.timeIntervalSince(job.debut) < Self.dureeMaxJob {
+            enAttente.insert(cle)
+            let tache = lancerPolling(cle: cle, job: job)
+            await tache.value
+            return
+        }
+
         enAttente.insert(cle)
-        defer { enAttente.remove(cle) }
+        let relais = RelaisArrierePlan("MentorDemarrer")
+        defer { relais.terminer() }
+
         do {
-            let (reponse, source) = try await appeler(messages(cle), contexte: contexte)
-            let msg = MessageClaude(auteur: .claude, texte: reponse, source: source)
-            nouveauxIds.insert(msg.id)
-            withAnimation(.snappy) {
-                conversations[cle, default: []].append(msg)
-                tronquer(cle)
+            let question = try preparerPayload(messages(cle), contexte: contexte)
+            let statut: Int, data: Data
+            do {
+                (statut, data) = try await Liaison.demander("claude/demarrer", corps: question, delai: 20)
+            } catch Liaison.Erreur.nonAutorise {
+                throw ErreurClaude(message: "Autorise d'abord cet iPhone dans Réglages.")
+            } catch Liaison.Erreur.refuse {
+                throw ErreurClaude(message: "Cet iPhone n'est plus autorisé. Autorise-le à nouveau dans Réglages.")
             }
-            sauvegarder()
+
+            switch statut {
+            case 202:
+                let rep = try JSONDecoder().decode(ReponseDemarrer.self, from: data)
+                let job = JobEnCours(jobId: rep.job_id, debut: .now)
+                jobsEnCours[cle] = job
+                sauvegarderJobs()
+                let tache = lancerPolling(cle: cle, job: job)
+                await tache.value
+            case 404:
+                // Secours propre si le mini-PC tourne sur une ancienne version sans endpoint asynchrone.
+                let (reponse, source) = try await appelerSynchrone(question)
+                enregistrerReponse(cle: cle, reponse: reponse, source: source, memoiresAjoutees: nil)
+                enAttente.remove(cle)
+            case 413:
+                throw ErreurClaude(message: "Le message ou la photo est trop lourd. Essaie avec une image plus légère ou une nouvelle conversation.")
+            case 429:
+                throw ErreurClaude(message: "Mentor répond déjà à une autre question. Réessaie dans un instant.")
+            default:
+                throw ErreurClaude(message: "Mentor n'a pas pu répondre. Réessaie.")
+            }
         } catch let erreur as ErreurClaude {
+            enAttente.remove(cle)
             erreurs[cle] = erreur.message
+        } catch is CancellationError {
+            // Interrompu proprement
         } catch {
+            enAttente.remove(cle)
             erreurs[cle] = "Mini-PC injoignable. Vérifie ta connexion, puis réessaie."
+        }
+    }
+
+    @discardableResult
+    private func lancerPolling(cle: String, job: JobEnCours) -> Task<Void, Never> {
+        if let existante = tachesPolling[cle] { return existante }
+        let tache = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.surveillerJob(cle: cle, job: job)
+            if self.tachesPolling[cle] != nil {
+                self.tachesPolling[cle] = nil
+            }
+        }
+        tachesPolling[cle] = tache
+        return tache
+    }
+
+    private func surveillerJob(cle: String, job: JobEnCours) async {
+        let relais = RelaisArrierePlan("MentorPolling")
+        defer { relais.terminer() }
+
+        let corpsRequete = (try? JSONSerialization.data(withJSONObject: ["job_id": job.jobId])) ?? Data()
+        var echecsReseau = 0
+        var premierTour = true
+
+        while jobsEnCours[cle]?.jobId == job.jobId {
+            if Date.now.timeIntervalSince(job.debut) >= Self.dureeMaxJob {
+                retirerJob(cle)
+                enAttente.remove(cle)
+                erreurs[cle] = "Mentor a mis trop de temps à répondre. Réessaie."
+                return
+            }
+
+            // Au retour d'arrière-plan (job lancé depuis > 2 s), on sonde tout de suite sans attendre.
+            let doitAttendre = !premierTour || Date.now.timeIntervalSince(job.debut) < 1.5
+            premierTour = false
+            if doitAttendre {
+                do {
+                    try await Task.sleep(for: .milliseconds(1050))
+                } catch {
+                    return
+                }
+            }
+
+            guard jobsEnCours[cle]?.jobId == job.jobId else { return }
+
+            do {
+                let (statut, data) = try await Liaison.demander("claude/resultat", corps: corpsRequete, delai: 12)
+                echecsReseau = 0
+                switch statut {
+                case 200:
+                    let rep = try JSONDecoder().decode(ReponseJob.self, from: data)
+                    switch rep.statut {
+                    case "en_cours":
+                        continue
+                    case "termine":
+                        retirerJob(cle)
+                        let ajouts = (rep.memoires_ajoutees?.isEmpty == false) ? rep.memoires_ajoutees : nil
+                        enregistrerReponse(cle: cle, reponse: rep.reponse ?? "", source: rep.source, memoiresAjoutees: ajouts)
+                        enAttente.remove(cle)
+                        return
+                    case "erreur":
+                        retirerJob(cle)
+                        enAttente.remove(cle)
+                        erreurs[cle] = rep.erreur ?? "Mentor n'a pas pu répondre. Réessaie."
+                        return
+                    default:
+                        continue
+                    }
+                case 404:
+                    retirerJob(cle)
+                    enAttente.remove(cle)
+                    erreurs[cle] = "La réponse n'est plus disponible. Réessaie."
+                    return
+                default:
+                    echecsReseau += 1
+                    if echecsReseau >= 4 {
+                        retirerJob(cle)
+                        enAttente.remove(cle)
+                        erreurs[cle] = "Mentor n'a pas pu répondre. Réessaie."
+                        return
+                    }
+                }
+            } catch Liaison.Erreur.nonAutorise {
+                retirerJob(cle)
+                enAttente.remove(cle)
+                erreurs[cle] = "Autorise d'abord cet iPhone dans Réglages."
+                return
+            } catch Liaison.Erreur.refuse {
+                retirerJob(cle)
+                enAttente.remove(cle)
+                erreurs[cle] = "Cet iPhone n'est plus autorisé. Autorise-le à nouveau dans Réglages."
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                // Si l'app est en arrière-plan ou inactive, iOS coupe la connexion : on suspend sans erreur
+                // et reprendreEnCours() relancera automatiquement le suivi au retour au premier plan.
+                if UIApplication.shared.applicationState != .active {
+                    return
+                }
+                echecsReseau += 1
+                if echecsReseau >= 4 {
+                    enAttente.remove(cle)
+                    erreurs[cle] = "Mini-PC injoignable. Vérifie ta connexion, puis réessaie."
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(1500))
+            }
+        }
+    }
+
+    private func enregistrerReponse(cle: String, reponse: String, source: String?, memoiresAjoutees: [String]?) {
+        let msg = MessageClaude(auteur: .claude, texte: reponse, source: source, memoiresAjoutees: memoiresAjoutees)
+        nouveauxIds.insert(msg.id)
+        withAnimation(.snappy) {
+            conversations[cle, default: []].append(msg)
+            tronquer(cle)
+        }
+        sauvegarder()
+    }
+
+    private func retirerJob(_ cle: String) {
+        jobsEnCours.removeValue(forKey: cle)
+        sauvegarderJobs()
+    }
+
+    private func sauvegarderJobs() {
+        if jobsEnCours.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.cleJobs)
+        } else if let data = try? JSONEncoder().encode(jobsEnCours) {
+            UserDefaults.standard.set(data, forKey: Self.cleJobs)
+        }
+    }
+
+    // MARK: - Mémoire persistante
+
+    func chargerMemoires() async {
+        chargementMemoires = true
+        erreurMemoire = nil
+        defer { chargementMemoires = false }
+        do {
+            let (statut, data) = try await Liaison.demander("memoire/lister", delai: 12)
+            guard statut == 200 else {
+                erreurMemoire = "Impossible de charger la mémoire."
+                return
+            }
+            let rep = try JSONDecoder().decode(ReponseMemoires.self, from: data)
+            memoires = rep.memoires
+        } catch Liaison.Erreur.nonAutorise {
+            erreurMemoire = "Autorise d'abord cet iPhone dans Réglages."
+        } catch Liaison.Erreur.refuse {
+            erreurMemoire = "Cet iPhone n'est plus autorisé. Autorise-le à nouveau dans Réglages."
+        } catch {
+            erreurMemoire = "Mini-PC injoignable."
+        }
+    }
+
+    @discardableResult
+    func ajouterMemoire(_ texte: String) async -> Bool {
+        let propre = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !propre.isEmpty else { return false }
+        erreurMemoire = nil
+        do {
+            let corps = try JSONSerialization.data(withJSONObject: ["texte": propre])
+            let (statut, data) = try await Liaison.demander("memoire/ajouter", corps: corps, delai: 12)
+            guard statut == 200 else {
+                erreurMemoire = "Impossible d'enregistrer ce souvenir."
+                return false
+            }
+            let rep = try JSONDecoder().decode(ReponseMemoires.self, from: data)
+            withAnimation(.snappy) { memoires = rep.memoires }
+            return true
+        } catch {
+            erreurMemoire = "Mini-PC injoignable."
+            return false
+        }
+    }
+
+    func supprimerMemoire(_ id: String) async {
+        erreurMemoire = nil
+        do {
+            let corps = try JSONSerialization.data(withJSONObject: ["id": id])
+            let (statut, data) = try await Liaison.demander("memoire/supprimer", corps: corps, delai: 12)
+            guard statut == 200 else {
+                erreurMemoire = "Impossible de supprimer ce souvenir."
+                return
+            }
+            let rep = try JSONDecoder().decode(ReponseMemoires.self, from: data)
+            withAnimation(.snappy) { memoires = rep.memoires }
+        } catch {
+            erreurMemoire = "Mini-PC injoignable."
         }
     }
 
@@ -131,6 +452,7 @@ final class ClaudeStore {
         guard !enAttente.contains(cle) else { return }
         withAnimation(.snappy) { conversations[cle] = nil }
         erreurs[cle] = nil
+        retirerJob(cle)
         sauvegarder()
     }
 
@@ -140,6 +462,8 @@ final class ClaudeStore {
             conversations = conversations.filter { actives.contains($0.key) }
         }
         erreurs = erreurs.filter { actives.contains($0.key) }
+        jobsEnCours = jobsEnCours.filter { actives.contains($0.key) }
+        sauvegarderJobs()
         sauvegarder()
     }
 
@@ -173,7 +497,7 @@ final class ClaudeStore {
 
     private struct ErreurClaude: Error { let message: String }
 
-    private func appeler(_ messages: [MessageClaude], contexte: String) async throws -> (String, String?) {
+    private func preparerPayload(_ messages: [MessageClaude], contexte: String) throws -> Data {
         let recents = Array(messages.suffix(20))
         let payloadMessages: [[String: Any]] = recents.enumerated().map { idx, m in
             var obj: [String: Any] = ["role": m.auteur.rawValue, "texte": m.texte]
@@ -182,11 +506,14 @@ final class ClaudeStore {
             }
             return obj
         }
-        let question = try JSONSerialization.data(withJSONObject: [
+        return try JSONSerialization.data(withJSONObject: [
             "contexte": contexte,
             "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.auto.rawValue,
             "messages": payloadMessages,
         ])
+    }
+
+    private func appelerSynchrone(_ question: Data) async throws -> (String, String?) {
         let statut: Int, data: Data
         do {
             (statut, data) = try await Liaison.demander("claude", corps: question, delai: 310)
@@ -252,6 +579,7 @@ struct ClaudeView: View {
     @Environment(PronoteStore.self) private var pronote
     @Environment(ClaudeStore.self) private var claude
     @State private var historiqueOuvert = false
+    @State private var memoireOuverte = false
     @State private var devoirAOuvrir: Devoir?
 
     var body: some View {
@@ -262,11 +590,14 @@ struct ClaudeView: View {
                 .navigationTitle("Mentor")
                 .toolbar(.visible, for: .tabBar)
                 .toolbar {
-                    if !claude.resumeConversations.isEmpty {
-                        ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        if !claude.resumeConversations.isEmpty {
                             Button("Historique", systemImage: "clock.arrow.circlepath") {
                                 historiqueOuvert = true
                             }
+                        }
+                        Button("Mémoire", systemImage: "brain.head.profile") {
+                            memoireOuverte = true
                         }
                     }
                 }
@@ -278,6 +609,9 @@ struct ClaudeView: View {
                             devoirAOuvrir = devoir
                         }
                     }
+                }
+                .sheet(isPresented: $memoireOuverte) {
+                    MemoireMentorSheet()
                 }
                 .sheet(item: $devoirAOuvrir) { d in
                     ClaudeDevoirView(devoir: d)
@@ -637,6 +971,11 @@ struct BulleClaude: View {
                 MarkdownView(animer && !reduireAnimations ? texteVisible : message.texte, cle: "claude")
                     .textSelection(.enabled)
                 HStack {
+                    if let ajouts = message.memoiresAjoutees, !ajouts.isEmpty {
+                        Label(ajouts.count == 1 ? "Mémorisé" : "\(ajouts.count) infos mémorisées", systemImage: "brain.head.profile")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.claude)
+                    }
                     Spacer()
                     Button {
                         UIPasteboard.general.string = message.texte
@@ -802,6 +1141,135 @@ struct HistoriqueMentorSheet: View {
     }
 }
 
+
+// MARK: - Mémoire persistante de Mentor
+
+struct MemoireMentorSheet: View {
+    @Environment(ClaudeStore.self) private var claude
+    @Environment(\.dismiss) private var dismiss
+    @State private var nouveauTexte = ""
+    @State private var ajoutEnCours = false
+
+    private static let parseurISO: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private func formaterDate(_ brute: String) -> String? {
+        guard let date = Self.parseurISO.date(from: brute) else { return nil }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(alignment: .center, spacing: 10) {
+                        TextField("Ex. : Je préfère des explications courtes avec des exemples", text: $nouveauTexte, axis: .vertical)
+                            .lineLimit(1...3)
+                        Button {
+                            let texte = nouveauTexte
+                            ajoutEnCours = true
+                            Task {
+                                let ok = await claude.ajouterMemoire(texte)
+                                ajoutEnCours = false
+                                if ok { nouveauTexte = "" }
+                            }
+                        } label: {
+                            if ajoutEnCours {
+                                ProgressView()
+                            } else {
+                                Text("Ajouter")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .disabled(nouveauTexte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ajoutEnCours)
+                    }
+                } header: {
+                    Text("Ajouter un souvenir")
+                } footer: {
+                    Text("Mentor retient aussi automatiquement ce que tu lui demandes (« Retiens que… ») et l'utilise dans toutes tes discussions.")
+                }
+
+                if let erreur = claude.erreurMemoire {
+                    Section {
+                        HStack {
+                            Label(erreur, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Button("Réessayer") {
+                                Task { await claude.chargerMemoires() }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                Section {
+                    if claude.chargementMemoires && claude.memoires.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Chargement de la mémoire…")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if claude.memoires.isEmpty {
+                        ContentUnavailableView(
+                            "Aucun souvenir enregistré",
+                            systemImage: "brain.head.profile",
+                            description: Text("Ajoute une préférence ci-dessus ou dis simplement « Retiens que… » à Mentor.")
+                        )
+                        .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(claude.memoires.reversed()) { souvenir in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(souvenir.texte)
+                                        .font(.subheadline)
+                                    if let date = formaterDate(souvenir.date) {
+                                        Text(date)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 6)
+                                Button(role: .destructive) {
+                                    Task { await claude.supprimerMemoire(souvenir.id) }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Supprimer ce souvenir")
+                            }
+                            .padding(.vertical, 2)
+                            .swipeActions(edge: .trailing) {
+                                Button("Supprimer", systemImage: "trash", role: .destructive) {
+                                    Task { await claude.supprimerMemoire(souvenir.id) }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    if !claude.memoires.isEmpty {
+                        Text("Souvenirs (\(claude.memoires.count))")
+                    }
+                }
+            }
+            .navigationTitle("Mémoire")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fermer", systemImage: "xmark") { dismiss() }
+                }
+            }
+            .task { await claude.chargerMemoires() }
+            .refreshable { await claude.chargerMemoires() }
+        }
+    }
+}
 
 /// Étoile à 4 branches façon logo Gemini.
 struct EtoileGemini: Shape {

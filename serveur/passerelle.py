@@ -36,6 +36,14 @@ FICHIERS = {
     "devoirs": os.environ.get("PASSERELLE_DEVOIRS", "/run/pronote-passerelle-devoirs/devoirs.json"),
 }
 CLAUDE = os.environ.get("PASSERELLE_CLAUDE", "/run/pronote-app-claude.sock")
+ROUTES_CLAUDE = {
+    "claude",
+    "claude/demarrer",
+    "claude/resultat",
+    "memoire/lister",
+    "memoire/ajouter",
+    "memoire/supprimer",
+}
 DISTANCE = os.environ.get("PASSERELLE_DISTANCE", "").strip()
 MARQUE = b"mon-pronote/1 "
 ENTETE = 1 + 16 + 32
@@ -172,10 +180,12 @@ class Registre:
         return nonce + AESGCM(cle).encrypt(nonce, ligne + b"\n" + corps, entete)
 
 
-def demander_claude(corps):
+def demander_claude(corps, route="claude"):
     with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(320)
+        s.settimeout(320 if route == "claude" else 30)
         s.connect(CLAUDE)
+        if route != "claude":
+            s.sendall(f"{route}\n".encode("utf-8"))
         s.sendall(corps)
         s.shutdown(socket.SHUT_WR)
         recu = b"".join(iter(lambda: s.recv(65536), b""))
@@ -190,8 +200,8 @@ def traiter(route, corps):
         if route in FICHIERS:
             with open(FICHIERS[route], "rb") as f:
                 return 200, f.read()
-        if route == "claude":
-            return demander_claude(corps)
+        if route in ROUTES_CLAUDE:
+            return demander_claude(corps, route)
     except (OSError, ValueError) as exc:
         print(f"erreur {route} : {type(exc).__name__}", flush=True)
         return 503, b"{}"

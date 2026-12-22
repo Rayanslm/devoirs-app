@@ -7,6 +7,7 @@ enum Onglet: Hashable { case accueil, cours, devoirs, notes, claude }
 struct Racine: View {
     @Environment(DevoirsStore.self) private var store
     @Environment(PronoteStore.self) private var pronote
+    @Environment(ClaudeStore.self) private var claude
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("autoSyncReminders") private var autoSync = true
     @State private var onglet = Onglet.accueil
@@ -43,11 +44,15 @@ struct Racine: View {
             gererLienProfond(url)
         }
         .task {
+            claude.reprendreEnCours()
             await Notifs.demanderAutorisation()
             await actualiser()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await actualiser() } }
+            if phase == .active {
+                claude.reprendreEnCours()
+                Task { await actualiser() }
+            }
             if phase == .background { Rafraichissement.programmer() }
         }
     }
