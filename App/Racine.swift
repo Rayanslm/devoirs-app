@@ -17,7 +17,7 @@ struct Racine: View {
             Tab("Cours", systemImage: "calendar", value: Onglet.cours) { CoursView() }
             Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) { DevoirsView(chemin: $cheminDevoirs) }
             Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) { NotesView() }
-            Tab("Claude", systemImage: "sparkles", value: Onglet.claude) { ClaudeView() }
+            Tab("Mentor", systemImage: "sparkles", value: Onglet.claude) { ClaudeView() }
         }
         .fontDesign(.rounded)
         .tabBarMinimizeBehavior(.onScrollDown)

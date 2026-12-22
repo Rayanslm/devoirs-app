@@ -82,7 +82,7 @@ struct AccueilView: View {
                     }
                 }
                 Button { onglet = .claude } label: {
-                    Raccourci(emoji: "✨", titre: "Claude", detail: "Pose ta question")
+                    Raccourci(emoji: "✨", titre: "Mentor", detail: "Pose ta question")
                 }
             }
             .buttonStyle(.plain)

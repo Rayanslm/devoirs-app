@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installe l'export, la passerelle et Claude pour l'app iPhone sur le mini-PC. À lancer avec sudo.
+# Installe l'export, la passerelle et Mentor (Gemini) pour l'app iPhone sur le mini-PC. À lancer avec sudo.
 # L'accès à distance reste fermé tant que « sudo mon-pronote ouvrir » n'a pas été lancé.
 set -eu
 cd "$(dirname "$0")"

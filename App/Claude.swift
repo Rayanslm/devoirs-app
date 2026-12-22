@@ -108,9 +108,9 @@ final class ClaudeStore {
         case 413:
             throw ErreurClaude(message: "La conversation est trop longue. Commence-en une nouvelle.")
         case 429:
-            throw ErreurClaude(message: "Claude répond déjà à une autre question. Réessaie dans un instant.")
+            throw ErreurClaude(message: "Mentor répond déjà à une autre question. Réessaie dans un instant.")
         default:
-            throw ErreurClaude(message: "Claude n'a pas pu répondre. Réessaie.")
+            throw ErreurClaude(message: "Mentor n'a pas pu répondre. Réessaie.")
         }
     }
 }
@@ -162,7 +162,7 @@ struct ClaudeView: View {
             ConversationClaude(cle: ClaudeStore.generale,
                                suggestions: ["Organise ma semaine", "Que réviser en priorité ?", "Interroge-moi", "Explique-moi une notion"],
                                contexte: { ContexteClaude.general(store: store, pronote: pronote) })
-                .navigationTitle("Claude")
+                .navigationTitle("Mentor")
                 .avecReglages()
         }
     }
@@ -211,7 +211,7 @@ struct ConversationClaude: View {
                     if attend {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Claude réfléchit…").foregroundStyle(.secondary)
+                            Text("Mentor réfléchit…").foregroundStyle(.secondary)
                         }
                         .padding(14)
                     }
@@ -249,8 +249,8 @@ struct ConversationClaude: View {
         VStack(spacing: 10) {
             Image(systemName: "sparkles").font(.system(size: 44)).foregroundStyle(Color.claude)
             Text("Pose ta question").font(.title2.weight(.heavy))
-            Text("Claude Opus 5.6").font(.subheadline.weight(.bold)).foregroundStyle(Color.claude)
-            Text("Claude t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")
+            Text("Gemini").font(.subheadline.weight(.bold)).foregroundStyle(Color.claude)
+            Text("Mentor t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -320,7 +320,7 @@ struct ConversationClaude: View {
         .buttonStyle(.glass)
         .controlSize(.large)
         .disabled(attend)
-        .accessibilityLabel("Intelligence de Claude : \(niveau.nom)")
+        .accessibilityLabel("Intelligence de Mentor : \(niveau.nom)")
     }
 
     private func envoyer(_ question: String) {

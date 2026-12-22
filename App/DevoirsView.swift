@@ -79,7 +79,7 @@ struct CarteDevoir: View {
             if actions {
                 HStack {
                     Button { claudeOuvert = true } label: {
-                        Label("Claude", systemImage: "sparkles")
+                        Label("Mentor", systemImage: "sparkles")
                             .font(.subheadline.weight(.heavy))
                             .foregroundStyle(Color.claude)
                             .frame(minHeight: 44)

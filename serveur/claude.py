@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-"""Répond aux questions posées dans l'app iPhone, avec Claude Code. Joignable seulement par la passerelle (prise locale).
+"""Répond aux questions posées dans l'app iPhone (Mentor, propulsé par Gemini via API compatible OpenAI).
+Joignable seulement par la passerelle (prise locale).
 
-Claude est lancé sans aucun outil, ni fichier, ni web, ni serveur MCP : il ne fait que répondre au texte reçu.
+Aucun outil, ni fichier, ni serveur MCP : Mentor ne fait que répondre au texte reçu.
 """
 import json
 import os
 import socket
-import subprocess
-import tempfile
 import threading
+import urllib.error
+import urllib.request
 
-CLAUDE = os.path.expanduser("~/.local/bin/claude")
+BASE_URL = os.environ.get(
+    "LLM_BASE_URL",
+    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+)
 TAILLE_MAX = 200_000
 DELAI = 300
-MODELE = "claude-opus-5-6"
-# Niveau choisi dans l'app → effort de réflexion de Claude
-NIVEAUX = {"rapide": "low", "equilibre": "medium", "approfondi": "high", "maximum": "max"}
+MODELE_DEFAUT = "gemini-helium"
 
-CONSIGNES = """Tu aides un élève de lycée professionnel (bac pro) dans son app de cours. Tutoie-le.
+# Niveau choisi dans l'app -> (modèle, reasoning_effort)
+NIVEAUX = {
+    "rapide": (os.environ.get("LLM_MODEL_RAPIDE", MODELE_DEFAUT), "low"),
+    "equilibre": (os.environ.get("LLM_MODEL_EQUILIBRE", MODELE_DEFAUT), "medium"),
+    "approfondi": (os.environ.get("LLM_MODEL_APPROFONDI", MODELE_DEFAUT), "high"),
+    "maximum": (os.environ.get("LLM_MODEL_MAXIMUM", MODELE_DEFAUT), "xhigh"),
+}
+
+CONSIGNES = """Tu es Mentor, l'assistant personnel d'un élève de lycée professionnel (bac pro) dans son app de cours. Tutoie-le.
 - Réponds en français simple, en quelques phrases courtes, en Markdown léger (gras, listes ; pas de titres).
 - Aide-le à comprendre et à avancer lui-même : une explication, un petit exemple, puis une question ou une
   prochaine étape. S'il demande de l'interroger, pose une seule question à la fois et corrige sa réponse.
@@ -34,53 +44,88 @@ class Invalide(ValueError):
     pass
 
 
+class LimiteAtteinte(RuntimeError):
+    pass
+
+
 def preparer(corps):
     try:
         demande = json.loads(corps)
         contexte, messages = demande["contexte"], demande["messages"]
-        effort = NIVEAUX[demande.get("niveau", "approfondi")]
+        modele, effort = NIVEAUX[demande.get("niveau", "approfondi")]
         if not isinstance(contexte, str) or not isinstance(messages, list) or not messages:
             raise Invalide
-        lignes = []
+        conv = []
         for m in messages[-20:]:
-            if m["role"] not in ("eleve", "claude") or not isinstance(m["texte"], str):
+            if m["role"] not in ("eleve", "claude", "mentor") or not isinstance(m["texte"], str):
                 raise Invalide
-            lignes.append(("Élève" if m["role"] == "eleve" else "Toi") + " : " + m["texte"].strip())
+            conv.append({
+                "role": "user" if m["role"] == "eleve" else "assistant",
+                "content": m["texte"].strip(),
+            })
         if messages[-1]["role"] != "eleve" or not messages[-1]["texte"].strip():
             raise Invalide
     except (ValueError, KeyError, TypeError) as exc:
         raise Invalide from exc
     contexte = contexte.replace("</donnees>", "")
-    prompt = f"<donnees>\n{contexte}\n</donnees>\n\nConversation :\n" + "\n\n".join(lignes) + \
-        "\n\nÉcris ta prochaine réponse à l'élève, sans la faire précéder de ton nom."
-    return prompt, effort
+    system = f"{CONSIGNES}\n\n<donnees>\n{contexte}\n</donnees>"
+    return [{"role": "system", "content": system}, *conv], modele, effort
 
 
-def demander(prompt, effort):
-    with tempfile.TemporaryDirectory() as vide:
-        r = subprocess.run(
-            [CLAUDE, "-p", "--output-format", "json", "--model", MODELE, "--effort", effort, "--tools", "", "--strict-mcp-config",
-             "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--system-prompt", CONSIGNES],
-            input=prompt, capture_output=True, text=True, timeout=DELAI, cwd=vide)
-    res = json.loads(r.stdout)
-    if r.returncode != 0 or res.get("is_error") or not res.get("result"):
-        raise RuntimeError(f"claude {r.returncode} {res.get('subtype')}")
-    return res["result"].strip()
+def demander(messages, modele, effort):
+    cle = (os.environ.get("GEMINI_API_KEY") or os.environ.get("LLM_API_KEY") or "").strip()
+    if not cle:
+        raise RuntimeError("Clé API absente : définis GEMINI_API_KEY dans /etc/pronote-app/llm.env")
+    charge = {
+        "model": modele,
+        "messages": messages,
+        "reasoning_effort": effort,
+    }
+    req = urllib.request.Request(
+        BASE_URL,
+        data=json.dumps(charge).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {cle}",
+            "Content-Type": "application/json",
+            "User-Agent": "MonPronote-Mentor/2.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=DELAI) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        corps = ""
+        try:
+            corps = exc.read(400).decode("utf-8", errors="replace")
+        except OSError:
+            pass
+        if exc.code == 429:
+            raise LimiteAtteinte(f"HTTP 429: {corps[:200]}") from exc
+        raise RuntimeError(f"HTTP {exc.code}: {corps[:200]}") from exc
+    choices = res.get("choices") or []
+    contenu = (choices[0].get("message") or {}).get("content") if choices else None
+    if not isinstance(contenu, str) or not contenu.strip():
+        raise RuntimeError("réponse vide du modèle")
+    return contenu.strip()
 
 
 def repondre(question):
     if len(question) > TAILLE_MAX:
         return 413, {}
     try:
-        prompt, effort = preparer(question)
+        messages, modele, effort = preparer(question)
     except Invalide:
         return 400, {}
     if not OCCUPE.acquire(blocking=False):
         return 429, {}
     try:
-        return 200, {"reponse": demander(prompt, effort)}
-    except subprocess.TimeoutExpired:
+        return 200, {"reponse": demander(messages, modele, effort)}
+    except (socket.timeout, TimeoutError):
         return 504, {}
+    except LimiteAtteinte as exc:
+        print(f"limite atteinte : {str(exc)[:200]}", flush=True)
+        return 429, {}
     except (RuntimeError, ValueError, OSError) as exc:
         print(f"erreur : {type(exc).__name__}: {str(exc)[:200]}", flush=True)
         return 502, {}

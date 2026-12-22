@@ -59,7 +59,7 @@ struct ReglagesView: View {
 
                 Section("À propos") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
-                    Text("Les brouillons sont préparés par Claude sur le mini-PC à partir de PRONOTE et des liens des consignes.")
+                    Text("Les brouillons sont préparés par Mentor (Gemini) sur le mini-PC à partir de PRONOTE et des liens des consignes.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -97,7 +97,7 @@ struct ReglagesView: View {
             Text("Accès sécurisé")
         } footer: {
             Text(autorise
-                ? "Notes, cours, devoirs et questions à Claude sont chiffrés entre cet iPhone et le mini-PC. La clé reste dans la puce sécurisée de l'iPhone."
+                ? "Notes, cours, devoirs et questions à Mentor sont chiffrés entre cet iPhone et le mini-PC. La clé reste dans la puce sécurisée de l'iPhone."
                 : "À faire une seule fois, sur le Wi-Fi de la maison. Le code ne sert qu'une fois et n'est pas gardé.")
         }
     }

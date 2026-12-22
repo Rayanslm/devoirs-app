@@ -1,11 +1,12 @@
 [Unit]
-Description=Claude dans l'app iPhone (joignable seulement par la passerelle)
+Description=Mentor (Gemini) dans l'app iPhone (joignable seulement par la passerelle)
 Requires=pronote-app-claude.socket
 After=pronote-app-claude.socket network-online.target
 Wants=network-online.target
 
 [Service]
 User=1002
+EnvironmentFile=-/etc/pronote-app/llm.env
 ExecStart=/usr/bin/python3 -I /opt/pronote-app/claude.py
 Restart=on-failure
 RestartSec=5
@@ -14,10 +15,7 @@ CapabilityBoundingSet=
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
-# Du dossier personnel, Claude ne voit que son programme et sa connexion
-ProtectHome=tmpfs
-BindReadOnlyPaths=/home/rayans$/.local/bin /home/rayans$/.local/share/claude
-BindPaths=/home/rayans$/.claude /home/rayans$/.claude.json
+ProtectHome=true
 ProtectProc=invisible
 ProtectKernelTunables=true
 ProtectKernelModules=true
@@ -25,7 +23,6 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 InaccessiblePaths=/opt/pronote-mcp /etc/pronote-mcp -/run/docker.sock -/run/containerd -/run/tailscale
-InaccessiblePaths=-/home/rayans$/.claude/projects
 MemoryMax=2G
 TasksMax=200
 

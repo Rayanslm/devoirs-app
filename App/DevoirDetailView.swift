@@ -72,7 +72,7 @@ struct DevoirDetailView: View {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles").font(.title2)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Demander à Claude").font(.headline.weight(.heavy))
+                    Text("Demander à Mentor").font(.headline.weight(.heavy))
                     Text("Explique, interroge ou relit ton travail").font(.subheadline.weight(.semibold))
                 }
                 Spacer(minLength: 0)
@@ -128,7 +128,7 @@ struct DevoirDetailView: View {
                 }
             }
         }
-        Text("Préparé par Claude : relis-le, comprends-le et refais-le avec tes mots.")
+        Text("Préparé par Mentor : relis-le, comprends-le et refais-le avec tes mots.")
             .font(.caption)
             .foregroundStyle(.secondary)
     }
