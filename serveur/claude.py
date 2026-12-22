@@ -65,7 +65,7 @@ RE_OUTILS_MENTOR = re.compile(
     r"cherche[rz]?\s+(?:en\s+ligne|sur\s+(?:internet|le\s+web|google))|"
     r"recherche[rz]?\s+(?:en\s+ligne|sur\s+(?:internet|le\s+web|google))|"
     r"envoie[rz]?\s+[àa]|message\s+[àa]|contacte[rz]?|"
-    r"t[ée]l[ée]charge[rz]?|installe[rz]?|d[ée]ploie[rz]?|compile[rz]?|github|git"
+    r"t[ée]l[ée]charge[rz]?|installe[rz]?|d[ée]ploie[rz]?|compile[rz]?|github|git|imprim[a-zA-ZÀ-ÿ]*|impression|padlet"
     r")(?:$|[^a-zA-Z0-9_À-ÿ])",
     re.IGNORECASE,
 )
@@ -113,7 +113,7 @@ def detecter_mention_explicite(texte):
 
 
 def _tour_precedent_etait_mentor(messages):
-    """Indique si le tour précédent de la conversation a été traité par @Mentor."""
+    """Indique si la conversation en cours est déjà prise en charge par @Mentor."""
     if len(messages) < 2:
         return False
     precedents = messages[:-1]
@@ -126,15 +126,19 @@ def _tour_precedent_etait_mentor(messages):
             if src == "gemini":
                 return False
             break
-    # 2. Fallback si l'app ne fournit pas 'source' : inspecter le dernier message élève précédent
+    # 2. Fallback si l'app ne fournit pas encore 'source' : remonter les derniers tours élève
+    vus = 0
     for m in reversed(precedents):
         if isinstance(m, dict) and m.get("role") == "eleve":
+            vus += 1
             t = (m.get("texte") or "").strip()
-            if detecter_mention_explicite(t) == "mentor":
+            mention = detecter_mention_explicite(t)
+            if mention == "gemini":
+                return False
+            if mention == "mentor" or RE_OUTILS_MENTOR.search(t) or RE_DEVOIR_LOURD.search(t) or len(t) > 450:
                 return True
-            if RE_OUTILS_MENTOR.search(t) or RE_DEVOIR_LOURD.search(t):
-                return True
-            return False
+            if vus >= 10:
+                break
     return False
 
 
@@ -172,9 +176,10 @@ def choisir_routage(messages, niveau_demande):
         niveau = "maximum" if len(texte) > 600 else "approfondi"
         return niveau, "mentor", "auto_lourd"
 
-    # 5. Mode auto : continuité de conversation après @Mentor (suivi court/contextuel)
-    if _tour_precedent_etait_mentor(messages) and (len(texte) <= 140 or bool(RE_SUIVI.search(texte))):
-        return "approfondi", "mentor", "auto_suivi_mentor"
+    # 5. Mode auto : continuité de conversation — si @Mentor est déjà actif dans la discussion, il garde la main
+    if _tour_precedent_etait_mentor(messages):
+        niveau = "maximum" if len(texte) > 600 else "approfondi"
+        return niveau, "mentor", "auto_suivi_mentor"
 
     # 6. Mode auto : questions simples / moyennes -> Gemini rapide ou équilibré
     if image or complexe or len(texte) > 220:
