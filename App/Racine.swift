@@ -13,23 +13,34 @@ struct Racine: View {
 
     var body: some View {
         TabView(selection: $onglet) {
-            Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) { AccueilView(onglet: $onglet) }
-            Tab("Cours", systemImage: "calendar", value: Onglet.cours) { CoursView() }
-            Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) { DevoirsView(chemin: $cheminDevoirs) }
-            Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) { NotesView() }
-            Tab("Mentor", systemImage: "sparkles", value: Onglet.claude) { ClaudeView() }
+            Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) {
+                AccueilView(onglet: $onglet)
+                    .transitionPage(actif: onglet == .accueil)
+            }
+            Tab("Cours", systemImage: "calendar", value: Onglet.cours) {
+                CoursView()
+                    .transitionPage(actif: onglet == .cours)
+            }
+            Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) {
+                DevoirsView(chemin: $cheminDevoirs)
+                    .transitionPage(actif: onglet == .devoirs)
+            }
+            Tab("Notes", systemImage: "chart.bar.fill", value: Onglet.notes) {
+                NotesView()
+                    .transitionPage(actif: onglet == .notes)
+            }
+            Tab("Mentor", systemImage: "sparkles", value: Onglet.claude) {
+                ClaudeView()
+                    .transitionPage(actif: onglet == .claude)
+            }
         }
         .fontDesign(.rounded)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .sensoryFeedback(.selection, trigger: onglet)
         .modifier(AccessoireSession(store: store))
         .overlay(alignment: .top) { Bandeau() }
         .onOpenURL { url in
-            // devoirs://devoir/<clé> depuis un widget, une notification ou la Live Activity
-            guard url.host() == "devoir", let cle = url.pathComponents.last,
-                  let devoir = store.devoirs.first(where: { $0.key == cle }) else { return }
-            onglet = .devoirs
-            cheminDevoirs = NavigationPath()
-            cheminDevoirs.append(devoir)
+            gererLienProfond(url)
         }
         .task {
             await Notifs.demanderAutorisation()
@@ -38,6 +49,36 @@ struct Racine: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await actualiser() } }
             if phase == .background { Rafraichissement.programmer() }
+        }
+    }
+
+    private func gererLienProfond(_ url: URL) {
+        switch url.host() {
+        case "devoir":
+            guard let cle = url.pathComponents.last,
+                  let devoir = store.devoirs.first(where: { $0.key == cle }) else {
+                withAnimation(.snappy) { onglet = .devoirs }
+                return
+            }
+            withAnimation(.snappy) {
+                onglet = .devoirs
+                cheminDevoirs = NavigationPath()
+                cheminDevoirs.append(devoir)
+            }
+        case "onglet":
+            let cible = url.pathComponents.last?.lowercased() ?? ""
+            withAnimation(.snappy) {
+                switch cible {
+                case "accueil": onglet = .accueil
+                case "cours": onglet = .cours
+                case "devoirs": onglet = .devoirs
+                case "notes": onglet = .notes
+                case "mentor", "claude": onglet = .claude
+                default: break
+                }
+            }
+        default:
+            break
         }
     }
 

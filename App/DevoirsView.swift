@@ -1,23 +1,62 @@
 import SwiftUI
 
+private enum FiltreDevoirs: String, CaseIterable, Identifiable {
+    case tous = "Tous"
+    case aFaire = "À faire"
+    case brouillons = "Brouillons"
+    case termines = "Terminés"
+
+    var id: String { rawValue }
+}
+
 struct DevoirsView: View {
     @Environment(DevoirsStore.self) private var store
     @AppStorage("autoSyncReminders") private var autoSync = true
     @Binding var chemin: NavigationPath
+    @Namespace private var selecteurFiltre
+    @State private var filtre: FiltreDevoirs = .tous
+
+    private var groupesFiltres: [(date: Date, devoirs: [Devoir])] {
+        switch filtre {
+        case .tous, .aFaire:
+            return store.parJour
+        case .brouillons:
+            return store.parJour.compactMap { g in
+                let d = g.devoirs.filter(\.prepare)
+                return d.isEmpty ? nil : (g.date, d)
+            }
+        case .termines:
+            return []
+        }
+    }
+
+    private var afficherTermines: Bool {
+        (filtre == .tous || filtre == .termines) && !store.termines.isEmpty
+    }
 
     var body: some View {
         NavigationStack(path: $chemin) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if store.aFaire.isEmpty { VideCarte() }
-                    ForEach(store.parJour, id: \.date) { groupe in
-                        Rubrique(titre: Format.jour(groupe.date)) {
-                            ForEach(groupe.devoirs) { CarteDevoir(devoir: $0) }
-                        }
+                VStack(alignment: .leading, spacing: 20) {
+                    if !store.devoirs.isEmpty {
+                        bilanDevoirs
+                        barreFiltres
                     }
-                    if !store.termines.isEmpty {
-                        Rubrique(titre: "Terminés") {
-                            ForEach(store.termines) { LigneTerminee(devoir: $0) }
+                    if groupesFiltres.isEmpty && !afficherTermines {
+                        VideCarte(filtre: filtre)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    } else {
+                        ForEach(groupesFiltres, id: \.date) { groupe in
+                            Rubrique(titre: Format.jour(groupe.date)) {
+                                ForEach(groupe.devoirs) { CarteDevoir(devoir: $0) }
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
+                        if afficherTermines {
+                            Rubrique(titre: "Terminés") {
+                                ForEach(store.termines) { LigneTerminee(devoir: $0) }
+                            }
+                            .transition(.opacity)
                         }
                     }
                     Label(store.texteMiseAJour, systemImage: store.horsLigne ? "wifi.slash" : "checkmark.circle")
@@ -27,18 +66,84 @@ struct DevoirsView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
+                .animation(.spring(duration: 0.34, bounce: 0.14), value: filtre)
             }
             .background(Fond(gauche: Matiere.couleur("ANGLAIS LV1"), droite: Matiere.couleur("HIST.GEO.EN.MOR.CIV.")))
             .navigationTitle("Devoirs")
             .navigationSubtitle(store.aFaire.isEmpty ? "" : "\(store.aFaire.count) à faire · \(Format.duree(store.totalMinutes)) de travail")
             .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
             .avecReglages()
+            .sensoryFeedback(.selection, trigger: filtre)
             .refreshable { await store.actualiser(synchroniserRappels: autoSync) }
         }
     }
+
+    private var bilanDevoirs: some View {
+        let total = max(store.devoirs.count, 1)
+        let faits = store.termines.count
+        let ratio = Double(faits) / Double(total)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.aFaire.isEmpty ? "Tout est bouclé !" : "\(store.aFaire.count) devoir\(store.aFaire.count > 1 ? "s" : "") restant\(store.aFaire.count > 1 ? "s" : "")")
+                        .font(.headline.weight(.heavy))
+                        .contentTransition(.numericText())
+                    Text("\(faits) sur \(store.devoirs.count) terminé\(faits > 1 ? "s" : "")")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+                Spacer()
+                if !store.aFaire.isEmpty {
+                    Label(Format.duree(store.totalMinutes), systemImage: "clock.fill")
+                        .font(.subheadline.weight(.heavy))
+                        .foregroundStyle(.indigo)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Color.indigo.opacity(0.12), in: .capsule)
+                        .contentTransition(.numericText())
+                }
+            }
+            ProgressView(value: ratio)
+                .tint(store.aFaire.isEmpty ? .green : .indigo)
+                .animation(.spring(duration: 0.4), value: ratio)
+        }
+        .padding(16)
+        .carte()
+    }
+
+    private var barreFiltres: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(FiltreDevoirs.allCases) { f in
+                    let actif = filtre == f
+                    Button {
+                        withAnimation(.spring(duration: 0.3, bounce: 0.18)) { filtre = f }
+                    } label: {
+                        Text(f.rawValue)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(actif ? .white : .primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background {
+                                if actif {
+                                    Capsule()
+                                        .fill(Color.indigo)
+                                        .matchedGeometryEffect(id: "filtreActif", in: selecteurFiltre)
+                                } else {
+                                    Capsule().fill(Color(.secondarySystemGroupedBackground))
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
 }
 
-/// Un devoir dans la couleur de sa matière, avec « Terminer » et l'accès à Claude.
+/// Un devoir dans la couleur de sa matière, avec « Terminer » et l'accès à Mentor.
 struct CarteDevoir: View {
     @Environment(DevoirsStore.self) private var store
     let devoir: Devoir
@@ -66,6 +171,7 @@ struct CarteDevoir: View {
                         Text(devoir.matiere).foregroundStyle(Matiere.encre(devoir.matierePronote))
                         Spacer(minLength: 8)
                         Text(devoir.texteJoursRestants)
+                            .foregroundStyle(devoir.joursRestants <= 1 ? Color.red : Color.secondary)
                     }
                     .font(.subheadline.weight(.heavy))
                     VStack(alignment: .leading, spacing: 2) {
@@ -96,7 +202,7 @@ struct CarteDevoir: View {
                             .contentShape(.capsule)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StyleBoutonRebond())
             }
         }
         .padding(.horizontal, 16)
@@ -137,12 +243,25 @@ struct LigneTerminee: View {
 }
 
 struct VideCarte: View {
+    fileprivate var filtre: FiltreDevoirs = .tous
+
+    private var message: (titre: String, detail: String, icone: String) {
+        switch filtre {
+        case .brouillons:
+            return ("Aucun brouillon prêt", "Les devoirs préparés par Mentor apparaîtront ici.", "sparkles")
+        case .termines:
+            return ("Aucun devoir terminé", "Coche un devoir terminé pour le retrouver ici.", "checkmark.circle")
+        default:
+            return ("Aucun devoir à venir", "Tire vers le bas pour actualiser depuis la maison.", "checkmark.seal")
+        }
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "checkmark.seal").font(.largeTitle).foregroundStyle(.green)
-            Text("Aucun devoir à venir").font(.headline)
-            Text("Tire vers le bas pour actualiser depuis la maison.")
-                .font(.footnote).foregroundStyle(.secondary)
+            Image(systemName: message.icone).font(.largeTitle).foregroundStyle(.green)
+            Text(message.titre).font(.headline)
+            Text(message.detail)
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(30)
         .frame(maxWidth: .infinity)
@@ -183,6 +302,7 @@ struct Avancement: View {
                 ProgressView(value: Double(etapes.faites), total: Double(etapes.total)).tint(.blue)
                 HStack {
                     Text("\(etapes.faites) sur \(etapes.total)")
+                        .contentTransition(.numericText())
                     Spacer()
                     if let minutes = devoir.minutesParJour { Text("environ \(Format.duree(minutes)) par jour") }
                 }

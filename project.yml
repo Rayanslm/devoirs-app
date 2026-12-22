@@ -55,6 +55,11 @@ targets:
         NSLocalNetworkUsageDescription: Devoirs se connecte au mini-PC de la maison pour récupérer tes notes, tes cours et tes devoirs.
         NSRemindersFullAccessUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSRemindersUsageDescription: Devoirs crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
+    entitlements:
+      path: App/Devoirs.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.rayanslm.devoirs
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rayanslm.devoirs
@@ -75,7 +80,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: Devoirs
+        CFBundleDisplayName: Mon Pronote
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -83,6 +88,11 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
+    entitlements:
+      path: Widget/DevoirsWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.rayanslm.devoirs
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rayanslm.devoirs.widget

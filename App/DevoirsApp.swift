@@ -40,6 +40,7 @@ final class DevoirsStore {
         if let cache = DevoirsAPI.enCache() {
             devoirs = Suivi.appliquer(cache.devoirs)
             misAJour = cache.misAJour
+            WidgetStore.enregistrerDevoirs(devoirs)
         }
         session = Activity<SessionTravailAttributes>.activities.first
     }
@@ -79,6 +80,7 @@ final class DevoirsStore {
                 misAJour = r.misAJour
                 horsLigne = false
             }
+            WidgetStore.enregistrerDevoirs(recus)
             WidgetCenter.shared.reloadAllTimelines()
             await Notifs.signalerNouveaux(recus)
             await Notifs.planifierVeille(recus)
@@ -100,6 +102,8 @@ final class DevoirsStore {
         if fait { Suivi.faits.insert(devoir.key) } else { Suivi.faits.remove(devoir.key) }
         withAnimation(.snappy) { devoirs[i].fait = fait }
         if fait, session?.attributes.devoirKey == devoir.key { await terminerSession() }
+        WidgetStore.enregistrerDevoirs(devoirs)
+        WidgetCenter.shared.reloadAllTimelines()
         await Notifs.planifierVeille(devoirs)
         PontMontre.shared.envoyer()
         if UserDefaults.standard.object(forKey: "autoSyncReminders") as? Bool ?? true {

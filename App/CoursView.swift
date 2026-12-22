@@ -2,14 +2,26 @@ import SwiftUI
 
 struct CoursView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    @Namespace private var selecteurJour
     @State private var choix: Date?
+    @State private var avance = true
 
     private var jours: [Date] { pronote.joursDeCours }
+
+    private var jourParDefaut: Date? {
+        pronote.prochainsCours?.jour ?? jours.last
+    }
 
     /// Jour choisi, sinon aujourd'hui ou le prochain jour de classe.
     private var jour: Date? {
         if let choix, jours.contains(choix) { return choix }
-        return pronote.prochainsCours?.jour ?? jours.last
+        return jourParDefaut
+    }
+
+    private var peutRevenirParDefaut: Bool {
+        guard let jour, let defaut = jourParDefaut else { return false }
+        return jour != defaut
     }
 
     var body: some View {
@@ -20,6 +32,8 @@ struct CoursView: View {
                     if let jour {
                         bandeJours(jour)
                         ListeCours(cours: pronote.cours(le: jour))
+                            .id(jour)
+                            .transition(transitionJour)
                     } else if pronote.donnees != nil {
                         ContentUnavailableView("Aucun cours", systemImage: "calendar",
                                                description: Text("Rien de prévu dans les trois prochaines semaines."))
@@ -27,12 +41,39 @@ struct CoursView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
+                .animation(.spring(duration: 0.34, bounce: 0.14), value: jour)
             }
             .background(Fond(gauche: Matiere.couleur("SC.PHYS.& PHYS.APPLI"), droite: Matiere.couleur("MATHEMATIQUES")))
             .navigationTitle("Cours")
             .navigationSubtitle(jour.map(Format.jourComplet) ?? "")
+            .toolbar {
+                if peutRevenirParDefaut, let defaut = jourParDefaut {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(Calendar.current.isDateInToday(defaut) ? "Aujourd'hui" : "Prochain") {
+                            selectionner(defaut)
+                        }
+                        .font(.subheadline.weight(.bold))
+                    }
+                }
+            }
             .avecReglages()
+            .sensoryFeedback(.selection, trigger: choix)
             .refreshable { await pronote.actualiser() }
+        }
+    }
+
+    private var transitionJour: AnyTransition {
+        if reduire { return .opacity }
+        return .asymmetric(
+            insertion: .move(edge: avance ? .trailing : .leading).combined(with: .opacity),
+            removal: .move(edge: avance ? .leading : .trailing).combined(with: .opacity)
+        )
+    }
+
+    private func selectionner(_ nouveau: Date) {
+        if let courant = jour { avance = nouveau >= courant }
+        withAnimation(.spring(duration: 0.34, bounce: 0.16)) {
+            choix = nouveau
         }
     }
 
@@ -42,14 +83,20 @@ struct CoursView: View {
                 HStack(spacing: 4) {
                     ForEach(jours, id: \.self) { j in
                         let choisi = j == actif
-                        Button { withAnimation(.snappy) { choix = j } } label: {
+                        Button { selectionner(j) } label: {
                             VStack(spacing: 2) {
                                 Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR")))).font(.footnote)
                                 Text(j.formatted(.dateTime.day())).font(.title3.weight(.heavy))
                             }
                             .foregroundStyle(choisi ? Color.white : Color.primary)
                             .frame(minWidth: 62, minHeight: 58)
-                            .background(choisi ? Color.indigo : Color.clear, in: .rect(cornerRadius: 21, style: .continuous))
+                            .background {
+                                if choisi {
+                                    RoundedRectangle(cornerRadius: 21, style: .continuous)
+                                        .fill(Color.indigo)
+                                        .matchedGeometryEffect(id: "jourActif", in: selecteurJour)
+                                }
+                            }
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
@@ -62,6 +109,9 @@ struct CoursView: View {
             .padding(4)
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 25, style: .continuous))
             .onAppear { defilement.scrollTo(actif, anchor: .center) }
+            .onChange(of: actif) { _, nouveau in
+                withAnimation(.snappy) { defilement.scrollTo(nouveau, anchor: .center) }
+            }
         }
     }
 }
@@ -76,7 +126,7 @@ struct ListeCours: View {
             VStack(spacing: 8) {
                 ForEach(Array(cours.enumerated()), id: \.element.id) { i, c in
                     if pauses, let trou = pause(avant: i) { LignePause(debut: trou.debut, minutes: trou.minutes) }
-                    LigneCours(cours: c, enCours: !c.annule && c.dateDebut <= temps.date && temps.date < c.dateFin)
+                    LigneCours(cours: c, enCours: !c.annule && c.dateDebut <= temps.date && temps.date < c.dateFin, maintenant: temps.date)
                 }
             }
         }
@@ -114,10 +164,19 @@ struct LignePause: View {
 struct LigneCours: View {
     let cours: Cours
     let enCours: Bool
+    var maintenant: Date = .now
 
     private var duree: String {
         let total = Format.duree(Int(cours.dateFin.timeIntervalSince(cours.dateDebut) / 60))
-        return [enCours ? "En cours" : "", total, cours.statut].filter { !$0.isEmpty }.joined(separator: " · ")
+        var parties: [String] = []
+        if enCours {
+            let restant = max(1, Int(cours.dateFin.timeIntervalSince(maintenant) / 60))
+            parties.append("Reste \(Format.duree(restant))")
+        } else {
+            parties.append(total)
+        }
+        if !cours.statut.isEmpty { parties.append(cours.statut) }
+        return parties.joined(separator: " · ")
     }
 
     var body: some View {
@@ -137,7 +196,12 @@ struct LigneCours: View {
         HStack(spacing: 12) {
             Capsule().frame(width: 4)
             VStack(alignment: .leading, spacing: 3) {
-                Text(cours.matiere).font(.headline.weight(.heavy))
+                HStack(spacing: 6) {
+                    Text(cours.matiere).font(.headline.weight(.heavy))
+                    if enCours {
+                        PastilleEnCours(couleur: Matiere.encre(cours.code))
+                    }
+                }
                 if !(cours.salle.isEmpty && cours.prof.isEmpty) {
                     HStack(spacing: 12) {
                         if !cours.salle.isEmpty { Label(cours.salle, systemImage: "mappin.and.ellipse") }

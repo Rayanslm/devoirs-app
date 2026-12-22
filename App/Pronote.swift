@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// Notes, cours et absences (fichier généré par serveur/export.py).
 struct PronoteReponse: Codable {
@@ -142,6 +143,8 @@ final class PronoteStore {
             let recu = try JSONDecoder().decode(PronoteReponse.self, from: data)
             try? data.write(to: Self.fichier, options: [.atomic, .completeFileProtection])
             withAnimation(.snappy) { donnees = recu }
+            synchroniserWidgets(recu)
+            WidgetCenter.shared.reloadAllTimelines()
             etat = .ok
         } catch Liaison.Erreur.nonAutorise {
             etat = .nonAutorise
@@ -157,7 +160,29 @@ final class PronoteStore {
         Liaison.oublier()
         try? FileManager.default.removeItem(at: Self.fichier)
         donnees = nil
+        WidgetStore.effacerPronote()
+        WidgetCenter.shared.reloadAllTimelines()
         etat = .nonAutorise
+    }
+
+    private func synchroniserWidgets(_ d: PronoteReponse) {
+        let notes = d.notes.prefix(12).map {
+            WidgetNote(id: $0.id, code: $0.code, matiere: $0.matiere, note: $0.note,
+                       mention: $0.mention, sur: $0.sur, date: $0.jour, commentaire: $0.commentaire)
+        }
+        let cours = d.cours.map {
+            WidgetCours(id: $0.id, code: $0.code, matiere: $0.matiere, debut: $0.dateDebut,
+                        fin: $0.dateFin, salle: $0.salle, prof: $0.prof, annule: $0.annule, statut: $0.statut)
+        }
+        let aJustifier = d.absences.filter { !$0.justifiee }.count + d.retards.filter { !$0.justifie }.count
+        WidgetStore.enregistrerPronote(
+            periode: d.periode,
+            moyenneGenerale: d.moyennes.generale,
+            moyenneClasse: d.moyennes.generaleClasse,
+            notes: Array(notes),
+            cours: cours,
+            absencesNonJustifiees: aJustifier
+        )
     }
 
     // MARK: Lecture

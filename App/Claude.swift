@@ -197,6 +197,7 @@ struct ConversationClaude: View {
     let contexte: () -> String
     @AppStorage(Intelligence.cle) private var niveau = Intelligence.approfondi
     @State private var texte = ""
+    @State private var compteurEnvois = 0
     @FocusState private var saisie: Bool
 
     private var attend: Bool { claude.enAttente.contains(cle) }
@@ -207,13 +208,27 @@ struct ConversationClaude: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if claude.messages(cle).isEmpty { accueil }
-                    ForEach(claude.messages(cle)) { BulleClaude(message: $0) }
+                    ForEach(claude.messages(cle)) { msg in
+                        BulleClaude(message: msg)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .opacity
+                            ))
+                    }
                     if attend {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Mentor réfléchit…").foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                                .font(.body.weight(.bold))
+                                .foregroundStyle(Color.claude)
+                                .symbolEffect(.pulse)
+                            Text("Mentor réfléchit…")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
-                        .padding(14)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .carte()
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
                     }
                     if let erreur = claude.erreurs[cle] {
                         VStack(alignment: .leading, spacing: 10) {
@@ -229,6 +244,8 @@ struct ConversationClaude: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
+                .animation(.spring(duration: 0.34, bounce: 0.14), value: claude.messages(cle).count)
+                .animation(.snappy, value: attend)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: claude.messages(cle).count) { withAnimation { defilement.scrollTo("fin", anchor: .bottom) } }
@@ -236,6 +253,7 @@ struct ConversationClaude: View {
         }
         .background(Fond(gauche: .orange, droite: Color.claude))
         .safeAreaInset(edge: .bottom) { barre }
+        .sensoryFeedback(.impact(weight: .light), trigger: compteurEnvois)
         .toolbar {
             if !claude.messages(cle).isEmpty {
                 ToolbarItem(placement: .topBarLeading) {
@@ -247,7 +265,15 @@ struct ConversationClaude: View {
 
     private var accueil: some View {
         VStack(spacing: 10) {
-            Image(systemName: "sparkles").font(.system(size: 44)).foregroundStyle(Color.claude)
+            ZStack {
+                Circle()
+                    .fill(Color.claude.opacity(0.14))
+                    .frame(width: 84, height: 84)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 38, weight: .semibold))
+                    .foregroundStyle(Color.claude)
+                    .symbolEffect(.breathe)
+            }
             Text("Pose ta question").font(.title2.weight(.heavy))
             Text("Gemini").font(.subheadline.weight(.bold)).foregroundStyle(Color.claude)
             Text("Mentor t'explique, t'interroge et relit ton travail. Il peut se tromper : vérifie les points importants.")

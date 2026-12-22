@@ -91,14 +91,28 @@ struct CarteMoyenne: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(Format.moyenne(donnees.moyennes.generale)).font(.system(size: 44, weight: .black))
+                        Text(Format.moyenne(donnees.moyennes.generale))
+                            .font(.system(size: 44, weight: .black))
+                            .contentTransition(.numericText())
                         Text("/20").font(.title3.bold())
                     }
                     .foregroundStyle(teinte)
                     Text("Moyenne générale").fontWeight(.bold)
                 }
                 Spacer()
-                Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 4) {
+                    if let g = donnees.moyennes.generale, let c = donnees.moyennes.generaleClasse {
+                        let diff = g - c
+                        let signe = diff >= 0 ? "+" : ""
+                        Text("\(signe)\(diff.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "fr_FR")))) vs classe")
+                            .font(.caption.weight(.heavy))
+                            .foregroundStyle(diff >= 0 ? .green : .orange)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background((diff >= 0 ? Color.green : Color.orange).opacity(0.14), in: .capsule)
+                    }
+                    Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                }
             }
             .accessibilityElement(children: .combine)
             if points.count > 2 {

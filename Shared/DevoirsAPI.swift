@@ -10,7 +10,7 @@ enum DevoirsAPI {
     }
 
     static var fichierCache: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "devoirs.json")
+        WidgetStore.dossierPartage.appending(path: "devoirs.json")
     }
 
     static func telecharger() async throws -> DevoirsResponse {

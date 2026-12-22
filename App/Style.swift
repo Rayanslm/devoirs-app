@@ -45,7 +45,7 @@ extension Matiere {
 }
 
 extension Color {
-    /// Terre cuite, réservée à Claude.
+    /// Terre cuite, réservée à Mentor.
     static let claude = Color(uiColor: UIColor { mode in
         mode.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.69, blue: 0.56, alpha: 1)
                                          : UIColor(red: 0.69, green: 0.29, blue: 0.157, alpha: 1)
@@ -72,6 +72,104 @@ struct CartePastel: ViewModifier {
 
 extension View {
     func pastel(_ code: String, rayon: CGFloat = 22) -> some View { modifier(CartePastel(code: code, rayon: rayon)) }
+
+    /// Animation fluide lors du changement d'onglet / de page (respecte Réduire les animations).
+    func transitionPage(actif: Bool) -> some View { modifier(TransitionPage(actif: actif)) }
+
+    /// Apparition douce et légèrement décalée d'une section ou d'une carte.
+    func apparitionSection(index: Int) -> some View { modifier(ApparitionSection(index: index)) }
+}
+
+/// Animation de transition de page lors du passage d'un onglet à un autre.
+struct TransitionPage: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    let actif: Bool
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .offset(y: (visible || reduire) ? 0 : 12)
+            .scaleEffect((visible || reduire) ? 1 : 0.985)
+            .onAppear {
+                if actif { animerEntree() } else { visible = false }
+            }
+            .onChange(of: actif) { _, nouveau in
+                if nouveau {
+                    visible = false
+                    animerEntree()
+                } else {
+                    visible = false
+                }
+            }
+    }
+
+    private func animerEntree() {
+        if reduire {
+            withAnimation(.easeOut(duration: 0.16)) { visible = true }
+        } else {
+            withAnimation(.spring(duration: 0.36, bounce: 0.16)) { visible = true }
+        }
+    }
+}
+
+/// Apparition échelonnée discrète pour les sections d'écran.
+struct ApparitionSection: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    let index: Int
+    @State private var apparu = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(apparu ? 1 : 0)
+            .offset(y: (apparu || reduire) ? 0 : 14)
+            .onAppear {
+                guard !apparu else { return }
+                let delai = reduire ? 0 : min(Double(index) * 0.045, 0.22)
+                let anim: Animation = reduire ? .easeOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.14).delay(delai)
+                withAnimation(anim) { apparu = true }
+            }
+    }
+}
+
+/// Bouton avec léger rebond tactile au toucher (pour les tuiles et raccourcis).
+struct StyleBoutonRebond: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduire ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(duration: 0.22, bounce: 0.25), value: configuration.isPressed)
+    }
+}
+
+/// Pastille animée pour signaler un cours actuellement en cours.
+struct PastilleEnCours: View {
+    @Environment(\.accessibilityReduceMotion) private var reduire
+    let couleur: Color
+    @State private var pulse = false
+
+    var body: some View {
+        ZStack {
+            if !reduire {
+                Circle()
+                    .fill(couleur.opacity(0.35))
+                    .frame(width: 14, height: 14)
+                    .scaleEffect(pulse ? 1.45 : 0.85)
+                    .opacity(pulse ? 0 : 0.8)
+            }
+            Circle()
+                .fill(couleur)
+                .frame(width: 7, height: 7)
+        }
+        .onAppear {
+            guard !reduire else { return }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) {
+                pulse = true
+            }
+        }
+    }
 }
 
 /// Emoji de la matière dans un carré pastel.
