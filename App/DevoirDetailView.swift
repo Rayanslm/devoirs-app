@@ -7,6 +7,7 @@ struct DevoirDetailView: View {
     @Environment(DevoirsStore.self) private var store
     @State private var vue = Vue.aFaire
     @State private var claudeOuvert = false
+    @State private var revisionOuverte = false
 
     init(devoir: Devoir) { initial = devoir }
 
@@ -56,7 +57,7 @@ struct DevoirDetailView: View {
     @ViewBuilder
     private var vueAFaire: some View {
         boutonSession
-        if !devoir.resume.isEmpty { Text(devoir.resume) }
+        if !devoir.resume.isEmpty { Text(devoir.resume).lectureAeree() }
         if !devoir.etapes.isEmpty {
             Section2(titre: "Étapes") {
                 Avancement(devoir: devoir)
@@ -71,22 +72,45 @@ struct DevoirDetailView: View {
         Button { claudeOuvert = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "sparkles").font(.title2)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Demander à Mentor").font(.headline.bold())
-                    Text("Explique, interroge ou relit ton travail").font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Demander à Mentor").font(Typo.titreCarte)
+                    Text("Explique, interroge ou relit ton travail").font(.subheadline).opacity(0.85)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline.bold())
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
             }
             .foregroundStyle(Color.claude)
             .padding(16)
-            .background(Color.claude.opacity(0.13), in: .rect(cornerRadius: 22, style: .continuous))
+            .background(Color.claude.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $claudeOuvert) { ClaudeDevoirView(devoir: devoir) }
+
+        Button { revisionOuverte = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "rectangle.stack.fill").font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Réviser · Flashcards & Quiz").font(Typo.titreCarte)
+                    Text("Fiches retournables et QCM sur ce devoir").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .foregroundStyle(.primary)
+            .padding(16)
+            .carte()
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $revisionOuverte) {
+            RevisionView(
+                titre: devoir.titre,
+                matiereCode: devoir.matierePronote,
+                contexte: ContexteClaude.devoir(devoir, store: store)
+            )
+        }
         Section2(titre: "Consigne PRONOTE") {
             VStack(alignment: .leading, spacing: 10) {
-                if !consigneSansLiens.isEmpty { Text(consigneSansLiens) }
+                if !consigneSansLiens.isEmpty { Text(consigneSansLiens).lectureAeree() }
                 ForEach(liens, id: \.self) { lien in
                     Link(destination: lien) {
                         Label(lien.host()?.replacingOccurrences(of: "www.", with: "") ?? "Ouvrir le lien",
@@ -138,7 +162,7 @@ struct DevoirDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(devoir.matiere).font(.subheadline.weight(.semibold))
                 Text(devoir.titre)
-                    .font(.largeTitle.bold())
+                    .font(Typo.titreEcran)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("\(Format.jour(devoir.echeance)) · \(devoir.dureeTexte) · \(devoir.statut.texte)").font(.subheadline)
@@ -193,7 +217,7 @@ struct Section2<Contenu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(titre)
-                .font(.title3.bold())
+                .font(Typo.titreSection)
                 .accessibilityAddTraits(.isHeader)
             contenu
         }

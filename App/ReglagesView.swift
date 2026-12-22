@@ -3,6 +3,9 @@ import SwiftUI
 struct ReglagesView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DevoirsStore.self) private var store
+    @Environment(PronoteStore.self) private var pronote
+    @AppStorage(StylePolice.cle) private var stylePoliceRaw = StylePolice.systeme.rawValue
+    @AppStorage(CouleurAccent.cle) private var couleurAccentRaw = CouleurAccent.indigo.rawValue
     @AppStorage("serverURL") private var serveur = ""
     @AppStorage("remindersList") private var liste = "Devoirs"
     @AppStorage("autoSyncReminders") private var autoSync = true
@@ -13,7 +16,9 @@ struct ReglagesView: View {
     @AppStorage("notifVeille") private var notifVeille = true
     @AppStorage("notifNotes") private var notifNotes = true
     @AppStorage("notifCours") private var notifCours = true
-    @Environment(PronoteStore.self) private var pronote
+    @AppStorage("notifRappelCours") private var notifRappelCours = true
+    @AppStorage("delaiRappelCours") private var delaiRappelCours = 10
+    @AppStorage("autoLiveActivityCours") private var autoLiveActivityCours = true
     @State private var code = ""
     @State private var autorise = Liaison.autorise
     @State private var enCours = false
@@ -21,9 +26,14 @@ struct ReglagesView: View {
     @State private var calendriersDisponibles: [OptionCalendrier] = []
     @State private var erreur: String?
 
+    private var stylePolice: StylePolice { StylePolice(rawValue: stylePoliceRaw) ?? .systeme }
+    private var couleurAccent: CouleurAccent { CouleurAccent(rawValue: couleurAccentRaw) ?? .indigo }
+
     var body: some View {
         NavigationStack {
             Form {
+                apparenceSection
+
                 Section {
                     Toggle("Synchroniser automatiquement", isOn: $autoSync)
                     TextField("Nom de la liste", text: $liste)
@@ -76,10 +86,30 @@ struct ReglagesView: View {
                         .onChange(of: notifVeille) { Task { await Notifs.planifierVeille(store.devoirs) } }
                     Toggle("Nouvelles notes", isOn: $notifNotes)
                     Toggle("Profs absents & changements de cours", isOn: $notifCours)
+                    Toggle("Rappel de salle avant un cours", isOn: $notifRappelCours)
+                        .onChange(of: notifRappelCours) { replanifierRappelsCours() }
+                    if notifRappelCours {
+                        Picker("Prévenir avant le cours", selection: $delaiRappelCours) {
+                            Text("5 minutes avant").tag(5)
+                            Text("10 minutes avant").tag(10)
+                            Text("15 minutes avant").tag(15)
+                        }
+                        .onChange(of: delaiRappelCours) { replanifierRappelsCours() }
+                    }
+                    Toggle("Cours en direct sur l'écran verrouillé", isOn: $autoLiveActivityCours)
+                        .onChange(of: autoLiveActivityCours) { _, actif in
+                            Task {
+                                if actif {
+                                    await pronote.verifierCoursLiveAutomatique()
+                                } else {
+                                    await pronote.desepinglerCours()
+                                }
+                            }
+                        }
                 } header: {
-                    Text("Notifications")
+                    Text("Notifications & Écran verrouillé")
                 } footer: {
-                    Text("Notifications locales pour les nouveaux devoirs, nouvelles notes, professeurs absents et changements de salle ou d'horaire. L'app vérifie en arrière-plan quand iOS le permet.")
+                    Text("Notifications locales pour les nouveaux devoirs, nouvelles notes, professeurs absents, changements de salle et rappel avant tes cours. L'Activité en direct affiche le cours en cours et la salle sur l'écran verrouillé.")
                 }
 
                 Section {
@@ -114,6 +144,97 @@ struct ReglagesView: View {
                 if !identifiantCalendrier.isEmpty && !calendriersDisponibles.contains(where: { $0.id == identifiantCalendrier }) {
                     identifiantCalendrier = ""
                 }
+            }
+        }
+        .fontDesign(stylePolice.design)
+        .tint(couleurAccent.couleur)
+    }
+
+    private var apparenceSection: some View {
+        Section {
+            // Aperçu typographique en direct
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("APERÇU EN DIRECT")
+                            .font(.caption2.weight(.semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(couleurAccent.couleur)
+                        Text("Mathématiques · Salle B204")
+                            .font(Typo.titreCarte)
+                            .foregroundStyle(.primary)
+                    }
+                    Spacer()
+                    Text("16,5/20")
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(couleurAccent.couleur.opacity(0.14), in: .capsule)
+                        .foregroundStyle(couleurAccent.couleur)
+                }
+                Text("Exercices sur les fonctions affines et révision des formules avant le contrôle de jeudi.")
+                    .font(.subheadline)
+                    .lineSpacing(3)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Label("09:00 – 10:00", systemImage: "clock")
+                        .monospacedDigit()
+                    Label(stylePolice.nom, systemImage: "textformat")
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 6)
+
+            Picker("Typographie", selection: $stylePoliceRaw) {
+                ForEach(StylePolice.allCases) { style in
+                    VStack(alignment: .leading) {
+                        Text(style.nom).fontDesign(style.design)
+                        Text(style.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(style.rawValue)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Couleur d'accent")
+                    .font(.subheadline)
+                HStack(spacing: 12) {
+                    ForEach(CouleurAccent.allCases) { item in
+                        let actif = item == couleurAccent
+                        Button {
+                            withAnimation(.snappy) { couleurAccentRaw = item.rawValue }
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(item.couleur)
+                                    .frame(width: 30, height: 30)
+                                if actif {
+                                    Circle()
+                                        .strokeBorder(.primary, lineWidth: 2.5)
+                                        .frame(width: 38, height: 38)
+                                }
+                            }
+                            .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.nom)
+                        .accessibilityAddTraits(actif ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Apparence & Typographie")
+        } footer: {
+            Text("S'applique instantanément à toute l'application Scolar.")
+        }
+    }
+
+    private func replanifierRappelsCours() {
+        Task {
+            if let cours = pronote.donnees?.cours {
+                await Notifs.planifierRappelsCours(cours)
             }
         }
     }

@@ -57,6 +57,7 @@ targets:
         NSRemindersUsageDescription: Scolar crée et met à jour un rappel pour chaque devoir, avec le temps estimé.
         NSCalendarsFullAccessUsageDescription: Scolar synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
         NSCalendarsUsageDescription: Scolar synchronise ton emploi du temps dans un calendrier dédié pour afficher tes cours dans Calendrier.
+        NSCameraUsageDescription: Scolar utilise l'appareil photo pour envoyer la photo d'un exercice à Mentor.
     entitlements:
       path: App/Devoirs.entitlements
       properties:

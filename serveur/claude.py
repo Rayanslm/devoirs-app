@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -19,6 +20,8 @@ TAILLE_MAX = 1_200_000
 IMAGE_MAX_B64 = 900_000
 DELAI = 300
 MODELE_DEFAUT = "gemini-helium"
+CODES_RETRY = (429, 502, 503, 504)
+DELAIS_RETRY = (1.5, 3.0)
 
 # Niveau choisi dans l'app -> (modèle, reasoning_effort)
 NIVEAUX = {
@@ -94,34 +97,52 @@ def demander(messages, modele, effort):
     cle = (os.environ.get("GEMINI_API_KEY") or os.environ.get("LLM_API_KEY") or "").strip()
     if not cle:
         raise RuntimeError("Clé API absente : définis GEMINI_API_KEY dans /etc/pronote-app/llm.env")
-    charge = {
+    charge = json.dumps({
         "model": modele,
         "messages": messages,
         "reasoning_effort": effort,
-    }
-    req = urllib.request.Request(
-        BASE_URL,
-        data=json.dumps(charge).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {cle}",
-            "Content-Type": "application/json",
-            "User-Agent": "Scolar-Mentor/2.1",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=DELAI) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        corps = ""
+    }).encode("utf-8")
+    max_essais = len(DELAIS_RETRY) + 1
+    res = None
+
+    for essai in range(1, max_essais + 1):
+        req = urllib.request.Request(
+            BASE_URL,
+            data=charge,
+            headers={
+                "Authorization": f"Bearer {cle}",
+                "Content-Type": "application/json",
+                "User-Agent": "Scolar-Mentor/2.2",
+            },
+            method="POST",
+        )
         try:
-            corps = exc.read(400).decode("utf-8", errors="replace")
-        except OSError:
-            pass
-        if exc.code == 429:
-            raise LimiteAtteinte(f"HTTP 429: {corps[:200]}") from exc
-        raise RuntimeError(f"HTTP {exc.code}: {corps[:200]}") from exc
-    choices = res.get("choices") or []
+            with urllib.request.urlopen(req, timeout=DELAI) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            corps = ""
+            try:
+                corps = exc.read(400).decode("utf-8", errors="replace")
+            except OSError:
+                pass
+            if exc.code in CODES_RETRY and essai < max_essais:
+                pause = DELAIS_RETRY[essai - 1]
+                print(f"tentative {essai}/{max_essais} échouée (HTTP {exc.code}), nouvel essai dans {pause}s", flush=True)
+                time.sleep(pause)
+                continue
+            if exc.code == 429:
+                raise LimiteAtteinte(f"HTTP 429: {corps[:200]}") from exc
+            raise RuntimeError(f"HTTP {exc.code}: {corps[:200]}") from exc
+        except (urllib.error.URLError, socket.timeout, TimeoutError) as exc:
+            if essai < max_essais:
+                pause = DELAIS_RETRY[essai - 1]
+                print(f"tentative {essai}/{max_essais} échouée ({type(exc).__name__}), nouvel essai dans {pause}s", flush=True)
+                time.sleep(pause)
+                continue
+            raise
+
+    choices = (res or {}).get("choices") or []
     contenu = (choices[0].get("message") or {}).get("content") if choices else None
     if not isinstance(contenu, str) or not contenu.strip():
         raise RuntimeError("réponse vide du modèle")

@@ -45,7 +45,7 @@ struct AccueilView: View {
                                     .font(.title2)
                                     .foregroundStyle(.green)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Tous tes devoirs sont faits !").font(.headline.weight(.semibold))
+                                    Text("Tous tes devoirs sont faits !").font(Typo.titreCarte)
                                     Text("Profite de ton temps libre ou révise avec Mentor.").font(.footnote).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
@@ -100,9 +100,10 @@ struct AccueilView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Format.jourComplet(.now))
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.86))
+                    .tracking(0.2)
+                    .foregroundStyle(.white.opacity(0.84))
                 Text(salutation)
-                    .font(.largeTitle.bold())
+                    .font(Typo.titreEcran)
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -163,44 +164,5 @@ struct Raccourci: View {
         .background(Color.white.opacity(0.94), in: .rect(cornerRadius: 16, style: .continuous))
         .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct VieScolaireView: View {
-    let donnees: PronoteReponse
-
-    var body: some View {
-        List {
-            if !donnees.absences.isEmpty {
-                Section("Absences") {
-                    ForEach(donnees.absences) { a in
-                        ligne(a.debut, a.heures.isEmpty ? "" : a.heures, a.motif, a.justifiee ? "Justifiée" : "À justifier", a.justifiee)
-                    }
-                }
-            }
-            if !donnees.retards.isEmpty {
-                Section("Retards") {
-                    ForEach(donnees.retards) { r in
-                        ligne(r.date, "\(r.minutes) min", r.motif, r.justifie ? "Justifié" : "À justifier", r.justifie)
-                    }
-                }
-            }
-        }
-        .navigationTitle("Vie scolaire")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func ligne(_ quand: String, _ duree: String, _ motif: String, _ etat: String, _ regle: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(HeureServeur.date(quand).map(Format.jour) ?? quand).font(.headline)
-                Spacer()
-                Text(duree).foregroundStyle(.secondary)
-            }
-            if !motif.isEmpty { Text(motif).font(.subheadline).foregroundStyle(.secondary) }
-            Label(etat, systemImage: regle ? "checkmark.circle" : "exclamationmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(regle ? Color.secondary : Color.orange)
-        }
     }
 }

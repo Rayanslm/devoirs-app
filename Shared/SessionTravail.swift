@@ -28,3 +28,24 @@ extension SessionTravailAttributes {
         }
     }
 }
+
+/// Live Activity « cours en cours » : temps restant, salle et prochain cours sur l'écran verrouillé et la Dynamic Island.
+struct CoursEnCoursAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var debut: Date
+        var fin: Date
+        var prochainCours: String
+        var prochaineSalle: String
+    }
+
+    let coursId: String
+    let matiere: String
+    let code: String
+    let salle: String
+    let prof: String
+    let symbole: String
+}
+
+extension CoursEnCoursAttributes {
+    var couleur: Color { Matiere.couleur(code) }
+}

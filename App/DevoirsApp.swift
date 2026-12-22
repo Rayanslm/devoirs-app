@@ -9,6 +9,11 @@ struct DevoirsApp: App {
     @State private var store = DevoirsStore()
     @State private var pronote = PronoteStore()
     @State private var claude = ClaudeStore()
+    @AppStorage(StylePolice.cle) private var stylePoliceRaw = StylePolice.systeme.rawValue
+    @AppStorage(CouleurAccent.cle) private var couleurAccentRaw = CouleurAccent.indigo.rawValue
+
+    private var stylePolice: StylePolice { StylePolice(rawValue: stylePoliceRaw) ?? .systeme }
+    private var couleurAccent: CouleurAccent { CouleurAccent(rawValue: couleurAccentRaw) ?? .indigo }
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +21,8 @@ struct DevoirsApp: App {
                 .environment(store)
                 .environment(pronote)
                 .environment(claude)
+                .fontDesign(stylePolice.design)
+                .tint(couleurAccent.couleur)
         }
         .backgroundTask(.appRefresh(Rafraichissement.identifiant)) {
             await Rafraichissement.executer()

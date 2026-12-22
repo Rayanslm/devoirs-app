@@ -105,6 +105,7 @@ struct CoursView: View {
                             VStack(spacing: 6) {
                                 Text(j.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "fr_FR"))).replacingOccurrences(of: ".", with: "").uppercased())
                                     .font(.caption2.weight(.semibold))
+                                    .tracking(0.4)
                                     .foregroundStyle(choisi ? Color.accentColor : (aujourdhui ? Color.accentColor : Color.secondary))
                                 Text(j.formatted(.dateTime.day()))
                                     .font(.callout.weight(choisi || aujourdhui ? .semibold : .regular).monospacedDigit())
@@ -198,9 +199,17 @@ struct LignePause: View {
 }
 
 struct LigneCours: View {
+    @Environment(PronoteStore.self) private var pronote
+    @Environment(DevoirsStore.self) private var store
     let cours: Cours
     let enCours: Bool
     var maintenant: Date = .now
+
+    private var imminent: Bool {
+        !cours.annule && !enCours && cours.dateDebut > maintenant && cours.dateDebut.timeIntervalSince(maintenant) <= 30 * 60
+    }
+
+    private var estEpingle: Bool { pronote.coursEpingleId == cours.id }
 
     private var duree: String {
         let total = Format.duree(Int(cours.dateFin.timeIntervalSince(cours.dateDebut) / 60))
@@ -262,9 +271,33 @@ struct LigneCours: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
-                Text(duree)
-                    .font(.footnote.weight(.medium).monospacedDigit())
-                    .foregroundStyle(enCours ? accent : .secondary)
+                HStack(spacing: 8) {
+                    Text(duree)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(enCours ? accent : .secondary)
+                    if enCours || imminent {
+                        Spacer(minLength: 4)
+                        Button {
+                            Task {
+                                if estEpingle {
+                                    await pronote.desepinglerCours()
+                                    store.afficher("Retiré de l'écran verrouillé")
+                                } else if let msg = await pronote.epinglerCours(cours) {
+                                    store.afficher(msg)
+                                }
+                            }
+                        } label: {
+                            Label(estEpingle ? "Épinglé" : "Écran verrouillé",
+                                  systemImage: estEpingle ? "pin.fill" : "pin")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(estEpingle ? accent.opacity(0.18) : Color(.tertiarySystemFill), in: .capsule)
+                                .foregroundStyle(estEpingle ? accent : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             Spacer(minLength: 0)
         }

@@ -37,5 +37,6 @@ struct DevoirsWidgetBundle: WidgetBundle {
         NotesWidget()
         ResumeJourWidget()
         SessionLiveActivity()
+        CoursLiveActivity()
     }
 }

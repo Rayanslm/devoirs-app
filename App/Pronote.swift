@@ -1,3 +1,4 @@
+import ActivityKit
 import Foundation
 import Observation
 import SwiftUI
@@ -120,6 +121,7 @@ final class PronoteStore {
     var donnees: PronoteReponse?
     var etat = Etat.ok
     var dernierBilanCalendrier: String?
+    var coursEpingleId: String?
     private var chargement = false
 
     nonisolated static var fichierCache: URL {
@@ -130,6 +132,7 @@ final class PronoteStore {
         if let data = try? Data(contentsOf: Self.fichierCache) {
             donnees = try? JSONDecoder().decode(PronoteReponse.self, from: data)
         }
+        coursEpingleId = Activity<CoursEnCoursAttributes>.activities.first?.attributes.coursId
         if !Liaison.autorise { etat = .nonAutorise }
     }
 
@@ -150,6 +153,8 @@ final class PronoteStore {
             etat = .ok
             await Notifs.signalerNouvellesNotes(recu.notes)
             await Notifs.signalerChangementsCours(recu.cours)
+            await Notifs.planifierRappelsCours(recu.cours)
+            await verifierCoursLiveAutomatique()
             if UserDefaults.standard.bool(forKey: "autoSyncCalendar") {
                 await synchroniserCalendrier(silencieux: true)
             }
@@ -221,6 +226,73 @@ final class PronoteStore {
             cours: cours,
             absencesNonJustifiees: aJustifier
         )
+    }
+
+
+    // MARK: Live Activity du cours en cours
+
+    /// Épingle un cours (en cours ou imminent) sur l'écran verrouillé et la Dynamic Island.
+    @discardableResult
+    func epinglerCours(_ cours: Cours) async -> String? {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            return "Active les Activités en direct dans Réglages › Scolar"
+        }
+        await desepinglerCours()
+        let suivant = prochainCoursApres(cours)
+        let debutEffectif = min(cours.dateDebut, .now)
+        let attributs = CoursEnCoursAttributes(
+            coursId: cours.id,
+            matiere: cours.matiere,
+            code: cours.code,
+            salle: cours.salle,
+            prof: cours.prof,
+            symbole: Matiere.symbole(cours.code)
+        )
+        let etat = CoursEnCoursAttributes.ContentState(
+            debut: debutEffectif,
+            fin: cours.dateFin,
+            prochainCours: suivant?.matiere ?? "",
+            prochaineSalle: suivant?.salle ?? ""
+        )
+        do {
+            _ = try Activity.request(
+                attributes: attributs,
+                content: ActivityContent(state: etat, staleDate: cours.dateFin.addingTimeInterval(300)),
+                pushType: nil
+            )
+            coursEpingleId = cours.id
+            return "Cours épinglé sur l'écran verrouillé"
+        } catch {
+            return "Impossible d'épingler le cours"
+        }
+    }
+
+    func desepinglerCours() async {
+        for activite in Activity<CoursEnCoursAttributes>.activities {
+            await activite.end(nil, dismissalPolicy: .immediate)
+        }
+        coursEpingleId = nil
+    }
+
+    func verifierCoursLiveAutomatique() async {
+        let autoActif = UserDefaults.standard.object(forKey: "autoLiveActivityCours") as? Bool ?? true
+        guard autoActif, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let maintenant = Date.now
+        if let actif = (donnees?.cours ?? []).first(where: { !$0.annule && $0.dateDebut <= maintenant && maintenant < $0.dateFin }) {
+            if coursEpingleId != actif.id {
+                _ = await epinglerCours(actif)
+            }
+        } else if coursEpingleId != nil {
+            await desepinglerCours()
+        }
+    }
+
+    private func prochainCoursApres(_ cours: Cours) -> Cours? {
+        let cal = Calendar.current
+        return (donnees?.cours ?? [])
+            .filter { !$0.annule && $0.id != cours.id && $0.dateDebut >= cours.dateFin && cal.isDate($0.dateDebut, inSameDayAs: cours.dateDebut) }
+            .sorted { $0.dateDebut < $1.dateDebut }
+            .first
     }
 
     // MARK: Lecture

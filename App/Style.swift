@@ -1,5 +1,83 @@
 import SwiftUI
 
+/// Style typographique global configurable dans Réglages › Apparence.
+enum StylePolice: String, CaseIterable, Identifiable {
+    case systeme, editorial, douce, technique
+
+    static let cle = "stylePolice"
+    var id: String { rawValue }
+
+    var nom: String {
+        switch self {
+        case .systeme: return "SF Pro"
+        case .editorial: return "New York"
+        case .douce: return "SF Rounded"
+        case .technique: return "SF Mono"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .systeme: return "Classique iOS"
+        case .editorial: return "Éditorial serif"
+        case .douce: return "Douce et arrondie"
+        case .technique: return "Précise et technique"
+        }
+    }
+
+    var design: Font.Design {
+        switch self {
+        case .systeme: return .default
+        case .editorial: return .serif
+        case .douce: return .rounded
+        case .technique: return .monospaced
+        }
+    }
+}
+
+/// Couleur d'accent globale configurable dans Réglages › Apparence.
+enum CouleurAccent: String, CaseIterable, Identifiable {
+    case indigo, bleu, emeraude, corail, violet, graphite
+
+    static let cle = "couleurAccent"
+    var id: String { rawValue }
+
+    var nom: String {
+        switch self {
+        case .indigo: return "Indigo"
+        case .bleu: return "Bleu"
+        case .emeraude: return "Émeraude"
+        case .corail: return "Corail"
+        case .violet: return "Violet"
+        case .graphite: return "Graphite"
+        }
+    }
+
+    var couleur: Color {
+        switch self {
+        case .indigo: return Color(red: 0.31, green: 0.36, blue: 0.88)
+        case .bleu: return Color(red: 0.08, green: 0.45, blue: 0.92)
+        case .emeraude: return Color(red: 0.07, green: 0.62, blue: 0.46)
+        case .corail: return Color(red: 0.88, green: 0.36, blue: 0.25)
+        case .violet: return Color(red: 0.56, green: 0.30, blue: 0.88)
+        case .graphite: return Color(red: 0.34, green: 0.38, blue: 0.45)
+        }
+    }
+}
+
+/// Échelle typographique cohérente pour toute l'app (hiérarchie optique nette, chiffres alignés).
+enum Typo {
+    static let titreEcran: Font = .largeTitle.weight(.semibold)
+    static let titreSection: Font = .title3.weight(.semibold)
+    static let titreCarte: Font = .headline.weight(.semibold)
+    static let sousTitre: Font = .subheadline
+    static let corps: Font = .body
+    static let meta: Font = .footnote.weight(.medium)
+    static let etiquette: Font = .caption.weight(.semibold)
+    static let chiffreHero: Font = .system(size: 46, weight: .semibold).monospacedDigit()
+    static let chiffre: Font = .title3.weight(.semibold).monospacedDigit()
+}
+
 /// Fond système propre et natif, sans halo ni bande parasite.
 struct Fond: View {
     let gauche: Color
@@ -47,7 +125,7 @@ extension Color {
 
 /// Surface de carte native iOS avec bordure discrète (sans fond pastel criard).
 struct CartePastel: ViewModifier {
-    @Environment(\.colorScheme) private var mode
+    @Environment(.colorScheme) private var mode
     let code: String
     var rayon: CGFloat = 18
 
@@ -66,11 +144,21 @@ extension View {
 
     /// Apparition douce et légèrement décalée d'une section ou d'une carte.
     func apparitionSection(index: Int) -> some View { modifier(ApparitionSection(index: index)) }
+
+    /// Texte de lecture confortable avec interlignage aéré.
+    func lectureAeree() -> some View {
+        self.font(Typo.corps).lineSpacing(3.5)
+    }
+
+    /// Étiquette de catégorie discrète avec léger crénage.
+    func etiquetteMeta() -> some View {
+        self.font(Typo.meta).tracking(0.25)
+    }
 }
 
 /// Apparition échelonnée discrète pour les sections d'écran.
 struct ApparitionSection: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduire
+    @Environment(.accessibilityReduceMotion) private var reduire
     let index: Int
     @State private var apparu = false
 
@@ -88,7 +176,7 @@ struct ApparitionSection: ViewModifier {
 
 /// Bouton avec léger retour tactile au toucher (pour les tuiles et raccourcis).
 struct StyleBoutonRebond: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduire
+    @Environment(.accessibilityReduceMotion) private var reduire
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -100,7 +188,7 @@ struct StyleBoutonRebond: ButtonStyle {
 
 /// Pastille animée pour signaler un cours actuellement en cours.
 struct PastilleEnCours: View {
-    @Environment(\.accessibilityReduceMotion) private var reduire
+    @Environment(.accessibilityReduceMotion) private var reduire
     let couleur: Color
     @State private var pulse = false
 

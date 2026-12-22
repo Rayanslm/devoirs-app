@@ -15,6 +15,11 @@ enum Notifs {
     static var veilleActive: Bool { UserDefaults.standard.object(forKey: "notifVeille") as? Bool ?? true }
     static var notesActives: Bool { UserDefaults.standard.object(forKey: "notifNotes") as? Bool ?? true }
     static var coursActifs: Bool { UserDefaults.standard.object(forKey: "notifCours") as? Bool ?? true }
+    static var rappelCoursActif: Bool { UserDefaults.standard.object(forKey: "notifRappelCours") as? Bool ?? true }
+    static var delaiRappelCours: Int {
+        let v = UserDefaults.standard.integer(forKey: "delaiRappelCours")
+        return v > 0 ? v : 10
+    }
 
     static func demanderAutorisation() async {
         _ = try? await centre.requestAuthorization(options: [.alert, .sound, .badge])
@@ -180,6 +185,45 @@ enum Notifs {
         }
     }
 
+
+    /// Planifie des rappels locaux 5–15 min avant les prochains cours (max 20 sur 48 h pour rester sous la limite iOS de 64).
+    static func planifierRappelsCours(_ cours: [Cours]) async {
+        let enAttente = await centre.pendingNotificationRequests()
+            .map(\.identifier)
+            .filter { $0.hasPrefix("rappel-cours-") }
+        centre.removePendingNotificationRequests(withIdentifiers: enAttente)
+        guard rappelCoursActif else { return }
+
+        let delai = delaiRappelCours
+        let maintenant = Date.now
+        let horizon = maintenant.addingTimeInterval(48 * 3600)
+        let prochains = cours
+            .filter { !$0.annule && $0.dateDebut > maintenant && $0.dateDebut <= horizon }
+            .sorted { $0.dateDebut < $1.dateDebut }
+            .prefix(20)
+
+        let cal = Calendar.current
+        for c in prochains {
+            let dateRappel = c.dateDebut.addingTimeInterval(-Double(delai) * 60)
+            guard dateRappel > maintenant else { continue }
+            let quand = cal.dateComponents([.year, .month, .day, .hour, .minute], from: dateRappel)
+            let contenu = UNMutableNotificationContent()
+            contenu.title = "🕒 \(c.matiere) dans \(delai) min"
+            var details: [String] = []
+            if !c.salle.isEmpty { details.append("Salle \(c.salle)") }
+            details.append("\(Format.heure(c.dateDebut))–\(Format.heure(c.dateFin))")
+            contenu.body = details.joined(separator: " · ")
+            contenu.sound = .default
+            contenu.threadIdentifier = "rappel-cours"
+            contenu.userInfo = ["onglet": "cours"]
+            try? await centre.add(UNNotificationRequest(
+                identifier: "rappel-cours-\(c.id)",
+                content: contenu,
+                trigger: UNCalendarNotificationTrigger(dateMatching: quand, repeats: false)
+            ))
+        }
+    }
+
     /// Replanifie les rappels « pour demain » (veille du rendu, 18 h).
     static func planifierVeille(_ devoirs: [Devoir]) async {
         let enAttente = await centre.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("veille-") }
@@ -232,6 +276,7 @@ enum Rafraichissement {
             PronoteStore.enregistrerWidgets(recu)
             await Notifs.signalerNouvellesNotes(recu.notes)
             await Notifs.signalerChangementsCours(recu.cours)
+            await Notifs.planifierRappelsCours(recu.cours)
             if UserDefaults.standard.bool(forKey: "autoSyncCalendar") {
                 let nom = UserDefaults.standard.string(forKey: "calendarName") ?? ""
                 let idCal = UserDefaults.standard.string(forKey: "calendarIdentifier") ?? ""

@@ -128,6 +128,27 @@ final class ClaudeStore {
         sauvegarder()
     }
 
+    func effacerTout() {
+        let actives = enAttente
+        withAnimation(.snappy) {
+            conversations = conversations.filter { actives.contains($0.key) }
+        }
+        erreurs = erreurs.filter { actives.contains($0.key) }
+        sauvegarder()
+    }
+
+    /// Liste des conversations non vides (générale en premier, puis devoirs).
+    var resumeConversations: [(cle: String, messages: [MessageClaude])] {
+        conversations
+            .filter { !$0.value.isEmpty }
+            .sorted { a, b in
+                if a.key == Self.generale { return true }
+                if b.key == Self.generale { return false }
+                return a.value.count > b.value.count
+            }
+            .map { (cle: $0.key, messages: $0.value) }
+    }
+
     private func tronquer(_ cle: String) {
         guard let liste = conversations[cle], liste.count > Self.maxMessagesParConv else { return }
         conversations[cle] = Array(liste.suffix(Self.maxMessagesParConv))
@@ -216,6 +237,9 @@ enum ContexteClaude {
 struct ClaudeView: View {
     @Environment(DevoirsStore.self) private var store
     @Environment(PronoteStore.self) private var pronote
+    @Environment(ClaudeStore.self) private var claude
+    @State private var historiqueOuvert = false
+    @State private var devoirAOuvrir: Devoir?
 
     var body: some View {
         NavigationStack {
@@ -224,7 +248,27 @@ struct ClaudeView: View {
                                contexte: { ContexteClaude.general(store: store, pronote: pronote) })
                 .navigationTitle("Mentor")
                 .toolbar(.visible, for: .tabBar)
+                .toolbar {
+                    if !claude.resumeConversations.isEmpty {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Historique", systemImage: "clock.arrow.circlepath") {
+                                historiqueOuvert = true
+                            }
+                        }
+                    }
+                }
                 .avecReglages()
+                .sheet(isPresented: $historiqueOuvert) {
+                    HistoriqueMentorSheet { devoir in
+                        historiqueOuvert = false
+                        if let devoir {
+                            devoirAOuvrir = devoir
+                        }
+                    }
+                }
+                .sheet(item: $devoirAOuvrir) { d in
+                    ClaudeDevoirView(devoir: d)
+                }
         }
     }
 }
@@ -260,6 +304,8 @@ struct ConversationClaude: View {
     @State private var texte = ""
     @State private var compteurEnvois = 0
     @State private var photoSelection: PhotosPickerItem?
+    @State private var photothequeOuverte = false
+    @State private var cameraOuverte = false
     @State private var photoBase64: String?
     @State private var photoApercu: UIImage?
     @FocusState private var saisie: Bool
@@ -324,6 +370,20 @@ struct ConversationClaude: View {
         .background(Fond(gauche: .orange, droite: Color.claude))
         .safeAreaInset(edge: .bottom) { barre }
         .sensoryFeedback(.impact(weight: .light), trigger: compteurEnvois)
+        .photosPicker(isPresented: $photothequeOuverte, selection: $photoSelection, matching: .images)
+        .fullScreenCover(isPresented: $cameraOuverte) {
+            CameraPicker { image in
+                cameraOuverte = false
+                if let data = image?.jpegData(compressionQuality: 0.9),
+                   let (b64, apercu) = Self.compresserPhoto(data) {
+                    withAnimation(.snappy) {
+                        photoBase64 = b64
+                        photoApercu = apercu
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        }
         .onChange(of: photoSelection) { _, item in
             guard let item else { return }
             Task {
@@ -362,10 +422,11 @@ struct ConversationClaude: View {
                     .foregroundStyle(Color.claude)
                     .symbolEffect(.breathe)
             }
-            Text("Pose ta question").font(.title2.bold())
-            Text("Gemini · Texte & photos d'exercices").font(.subheadline.weight(.semibold)).foregroundStyle(Color.claude)
+            Text("Pose ta question").font(Typo.titreSection)
+            Text("Gemini · Texte & photos d'exercices").font(.footnote.weight(.medium)).tracking(0.2).foregroundStyle(Color.claude)
             Text("Mentor t'explique, t'interroge et relit ton travail ou une photo d'exercice. Il peut se tromper : vérifie les points importants.")
                 .font(.subheadline)
+                .lineSpacing(3)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -425,14 +486,25 @@ struct ConversationClaude: View {
             .scrollClipDisabled()
 
             HStack(alignment: .bottom, spacing: 8) {
-                PhotosPicker(selection: $photoSelection, matching: .images) {
-                    Image(systemName: photoApercu == nil ? "photo.badge.plus" : "photo.fill")
-                        .font(.title3.weight(.medium))
+                Menu {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button("Prendre une photo", systemImage: "camera") {
+                            saisie = false
+                            cameraOuverte = true
+                        }
+                    }
+                    Button("Photothèque", systemImage: "photo.on.rectangle") {
+                        saisie = false
+                        photothequeOuverte = true
+                    }
+                } label: {
+                    Image(systemName: photoApercu == nil ? "plus.circle.fill" : "photo.fill")
+                        .font(.title2.weight(.medium))
                         .foregroundStyle(Color.claude)
                         .frame(width: 40, height: 44)
                 }
                 .disabled(attend)
-                .accessibilityLabel("Joindre une photo d'exercice")
+                .accessibilityLabel("Joindre ou prendre une photo d'exercice")
 
                 TextField("Pose ta question", text: $texte, axis: .vertical)
                     .lineLimit(1...5)
@@ -593,6 +665,122 @@ struct BulleClaude: View {
                 }
                 texteVisible = message.texte
                 finAnimation()
+            }
+        }
+    }
+}
+
+
+// MARK: - Appareil photo direct pour exercices
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let onCapture: (UIImage?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onCapture: onCapture) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onCapture: (UIImage?) -> Void
+        init(onCapture: @escaping (UIImage?) -> Void) { self.onCapture = onCapture }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            onCapture(image)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onCapture(nil)
+        }
+    }
+}
+
+// MARK: - Historique des discussions Mentor
+
+struct HistoriqueMentorSheet: View {
+    @Environment(ClaudeStore.self) private var claude
+    @Environment(DevoirsStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let onOuvrirDevoir: (Devoir?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if claude.resumeConversations.isEmpty {
+                    ContentUnavailableView(
+                        "Aucune discussion enregistrée",
+                        systemImage: "bubble.left.and.bubble.right",
+                        description: Text("Tes échanges avec Mentor sont sauvegardés automatiquement ici.")
+                    )
+                } else {
+                    List {
+                        ForEach(claude.resumeConversations, id: \.cle) { item in
+                            let estGenerale = item.cle == ClaudeStore.generale
+                            let devoir = estGenerale ? nil : store.devoirs.first { $0.key == item.cle }
+                            let titre = estGenerale ? "Discussion générale" : (devoir?.titre ?? "Devoir archivé")
+                            let dernier = item.messages.last?.texte ?? ""
+                            let apercu = dernier.isEmpty ? "📷 Photo d'exercice" : dernier
+
+                            Button {
+                                if estGenerale {
+                                    onOuvrirDevoir(nil)
+                                } else if let devoir {
+                                    onOuvrirDevoir(devoir)
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Label(titre, systemImage: estGenerale ? "sparkles" : "doc.text")
+                                            .font(Typo.titreCarte)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 8)
+                                        Text("\(item.messages.count) msg")
+                                            .font(.caption.weight(.medium).monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let matiere = devoir?.matiere {
+                                        Text(matiere)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(Color.claude)
+                                    }
+                                    Text(apercu)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button("Supprimer", systemImage: "trash", role: .destructive) {
+                                    claude.effacer(item.cle)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Discussions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !claude.resumeConversations.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Tout effacer", role: .destructive) {
+                            claude.effacerTout()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fermer", systemImage: "xmark") { dismiss() }
+                }
             }
         }
     }
