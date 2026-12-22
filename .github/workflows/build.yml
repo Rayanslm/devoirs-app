@@ -62,6 +62,8 @@ jobs:
           WATCH_PLIST=Payload/Devoirs.app/Watch/DevoirsWatch.app/Info.plist
           if [ -f "$WATCH_PLIST" ]; then
             /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier com.rayanslm.devoirs.D9U8KQLD9B" "$WATCH_PLIST"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.rayanslm.devoirs.D9U8KQLD9B.watchkitapp" "$WATCH_PLIST"
+            echo "::notice::Watch CFBundleIdentifier = $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH_PLIST")"
             echo "::notice::WKCompanionAppBundleIdentifier = $(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_PLIST")"
           fi
           ls Payload/Devoirs.app/PlugIns Payload/Devoirs.app/Watch || true
