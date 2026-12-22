@@ -37,6 +37,7 @@ jobs:
           xcodebuild -project Devoirs.xcodeproj -target Devoirs -configuration Release \
             SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="2.0.${{ github.run_number }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
           test -x build/Release-iphoneos/Devoirs.app/Devoirs
@@ -70,10 +71,25 @@ jobs:
           version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/Devoirs.app/Info.plist)
           echo "::notice::IPA version $version, $(du -k Devoirs.ipa | cut -f1) Ko, programmes : $contenu"
 
+      - name: Générer la source SideStore (source.json)
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          REPO: ${{ github.repository }}
+        run: |
+          export VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Payload/Devoirs.app/Info.plist)
+          export BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" Payload/Devoirs.app/Info.plist)
+          export COMMIT_MSG=$(printf '%s' "$COMMIT_MSG" | head -1)
+          export IPA=Devoirs.ipa TAG=latest
+          python3 scripts/generate-source.py
+          python3 -m json.tool source.json > /dev/null
+          cat source.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: Devoirs-ipa
-          path: Devoirs.ipa
+          path: |
+            Devoirs.ipa
+            source.json
 
       - name: Publier dans la release « latest »
         if: github.ref == 'refs/heads/main'
@@ -84,5 +100,7 @@ jobs:
           body: |
             IPA non signée à installer avec Sideloadly (compte Apple gratuit, à réinstaller tous les 7 jours).
             Compilation n°${{ github.run_number }} — commit ${{ github.sha }}
-          files: Devoirs.ipa
+          files: |
+            Devoirs.ipa
+            source.json
           make_latest: true
