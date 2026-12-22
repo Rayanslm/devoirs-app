@@ -26,7 +26,7 @@ final class PontMontre: NSObject, WCSessionDelegate {
     }
 
     static func donneesCours() -> Data? {
-        guard let snap = WidgetStore.charger() else { return nil }
+        guard let snap = WidgetStore.lire() else { return nil }
         let aVenir = Array(snap.cours.filter { $0.fin > .now }.sorted { $0.debut < $1.debut }.prefix(15))
         return try? JSONEncoder().encode(aVenir)
     }

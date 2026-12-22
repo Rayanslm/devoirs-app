@@ -404,7 +404,7 @@ struct ConversationClaude: View {
                     .accessibilityLabel("Retirer la photo")
                 }
                 .padding(10)
-                .carte(rayon: 16)
+                .carte()
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

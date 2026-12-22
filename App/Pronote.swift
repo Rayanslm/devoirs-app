@@ -122,7 +122,7 @@ final class PronoteStore {
     var dernierBilanCalendrier: String?
     private var chargement = false
 
-    static var fichierCache: URL {
+    nonisolated static var fichierCache: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "pronote.json")
     }
 
@@ -203,7 +203,7 @@ final class PronoteStore {
         etat = .nonAutorise
     }
 
-    static func enregistrerWidgets(_ d: PronoteReponse) {
+    nonisolated static func enregistrerWidgets(_ d: PronoteReponse) {
         let notes = d.notes.prefix(12).map {
             WidgetNote(id: $0.id, code: $0.code, matiere: $0.matiere, note: $0.note,
                        mention: $0.mention, sur: $0.sur, date: $0.jour, commentaire: $0.commentaire)
