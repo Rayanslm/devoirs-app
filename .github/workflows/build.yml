@@ -57,6 +57,12 @@ jobs:
             mkdir -p Payload/Devoirs.app/Watch
             cp -R build/Release-watchos/DevoirsWatch.app Payload/Devoirs.app/Watch/
           fi
+          # SideStore re-signe l'app principale en com.rayanslm.devoirs.D9U8KQLD9B : l'app Watch doit pointer dessus
+          WATCH_PLIST=Payload/Devoirs.app/Watch/DevoirsWatch.app/Info.plist
+          if [ -f "$WATCH_PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier com.rayanslm.devoirs.D9U8KQLD9B" "$WATCH_PLIST"
+            echo "::notice::WKCompanionAppBundleIdentifier = $(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_PLIST")"
+          fi
           ls Payload/Devoirs.app/PlugIns Payload/Devoirs.app/Watch || true
           zip -qry Devoirs.ipa Payload
           ls -lh Devoirs.ipa
