@@ -104,6 +104,13 @@ def preparer(corps):
             niveau, categorie = choisir_niveau_auto(messages)
             route = "mentor" if categorie == "lourd" else "gemini"
             print(f"mode auto -> {categorie} : {niveau} via {route}", flush=True)
+        texte_dernier = (messages[-1].get("texte") or "") if isinstance(messages[-1], dict) else ""
+        if re.search(r"\b(mentor|jarvis)\b", texte_dernier, re.IGNORECASE):
+            route = "mentor"
+            print("mention mentor/jarvis -> bascule via mentor", flush=True)
+        elif re.search(r"\bgemini\b", texte_dernier, re.IGNORECASE):
+            route = "gemini"
+            print("mention gemini -> bascule via gemini", flush=True)
         modele, effort = NIVEAUX[niveau]
         conv = []
         recents = messages[-20:]
