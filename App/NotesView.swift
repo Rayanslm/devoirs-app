@@ -167,8 +167,10 @@ private struct LigneNoteRecherche: View {
 
 /// Moyenne générale et sa courbe.
 struct CarteMoyenne: View {
+    @Environment(ObjectifsStore.self) private var objectifs
     let donnees: PronoteReponse
     private let teinte = Matiere.encre("SC.PHYS.& PHYS.APPLI")
+    @State private var editionObjectif = false
 
     private struct Point: Identifiable {
         let id: Date
@@ -252,6 +254,47 @@ struct CarteMoyenne: View {
             } else {
                 Text("Classe \(Format.moyenne(donnees.moyennes.generaleClasse))").font(.subheadline).foregroundStyle(.secondary)
             }
+            Divider()
+            Button { editionObjectif = true } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label(
+                            objectifs.objectifGlobal.map { "Objectif général : \(Format.moyenne($0))/20" } ?? "Fixer un objectif de moyenne générale",
+                            systemImage: "target"
+                        )
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(teinte)
+                        Spacer()
+                        if let obj = objectifs.objectifGlobal, let gen = donnees.moyennes.generale {
+                            let ecart = gen - obj
+                            Text(ecart >= 0 ? "Atteint" : "\(Format.moyenne(ecart)) pt")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(ecart >= 0 ? .green : .secondary)
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    if let obj = objectifs.objectifGlobal, let gen = donnees.moyennes.generale {
+                        ProgressView(value: min(1, max(0, gen / obj)))
+                            .tint(gen >= obj ? .green : teinte)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $editionObjectif) {
+                EditionObjectifSheet(
+                    titre: "Objectif général",
+                    sousTitre: "Moyenne générale visée sur 20",
+                    valeurActuelle: objectifs.objectifGlobal,
+                    moyenneActuelle: donnees.moyennes.generale,
+                    couleur: teinte
+                ) { nouvelle in
+                    objectifs.definirObjectifGlobal(nouvelle)
+                }
+            }
         }
         .padding(18)
         .carte()
@@ -318,19 +361,33 @@ struct BandeNotes: View {
 }
 
 struct LigneMatiere: View {
+    @Environment(PronoteStore.self) private var pronote
+    @Environment(ObjectifsStore.self) private var objectifs
     let matiere: MoyenneMatiere
 
     var body: some View {
+        let tendance = ObjectifsStore.tendance(notes: pronote.notes(matiere))
+        let aObjectif = objectifs.objectif(pour: matiere.id) != nil
         HStack(spacing: 12) {
             TuileEmoji(code: matiere.code)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(matiere.nom).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(matiere.nom).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+                    if aObjectif {
+                        Image(systemName: "target")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Matiere.encre(matiere.code))
+                    }
+                }
                 Text("Classe \(matiere.classe.map(Format.note) ?? "–")").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Text(matiere.moyenne.map(Format.note) ?? "–")
-                .font(.title3.bold().monospacedDigit())
-                .foregroundStyle(Matiere.encre(matiere.code))
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(matiere.moyenne.map(Format.note) ?? "–")
+                    .font(.title3.bold().monospacedDigit())
+                    .foregroundStyle(Matiere.encre(matiere.code))
+                BadgeTendance(tendance: tendance)
+            }
         }
         .padding(.vertical, 10)
         .contentShape(.rect)
@@ -390,9 +447,11 @@ struct LigneNote: View {
 
 struct MatiereView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Environment(ObjectifsStore.self) private var objectifs
     let matiere: MoyenneMatiere
     @State private var selection: Date?
     @State private var revisionOuverte = false
+    @State private var mentorOuvert = false
 
     private var notes: [Note] { pronote.notes(matiere) }
     private var tracees: [Note] { notes.filter { $0.note != nil }.sorted { $0.date < $1.date } }
@@ -408,9 +467,12 @@ struct MatiereView: View {
             VStack(alignment: .leading, spacing: 26) {
                 EnTeteCouleur(code: matiere.code) {
                     HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(matiere.nom).font(Typo.titreEcran).accessibilityAddTraits(.isHeader)
-                            Text("\(notes.count) note\(notes.count > 1 ? "s" : "")").font(.subheadline)
+                            HStack(spacing: 8) {
+                                Text("\(notes.count) note\(notes.count > 1 ? "s" : "")").font(.subheadline)
+                                BadgeTendance(tendance: ObjectifsStore.tendance(notes: notes), surFondSombre: true)
+                            }
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
@@ -421,8 +483,38 @@ struct MatiereView: View {
                     if tracees.count > 1 { evolution }
                 }
 
+                ObjectifMatiereCard(matiere: matiere, notes: notes)
+                    .padding(.horizontal, 20)
+
                 SimulateurNoteView(matiere: matiere, notes: notes)
                     .padding(.horizontal, 20)
+
+                Button { mentorOuvert = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .font(.title3)
+                            .foregroundStyle(Color.claude)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Demander à Mentor").font(Typo.titreCarte).foregroundStyle(Color.claude)
+                            Text("Plan concret pour progresser en \(matiere.nom)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(16)
+                    .background(Color.claude.opacity(0.11), in: .rect(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20)
+                .sheet(isPresented: $mentorOuvert) {
+                    ClaudeMatiereView(
+                        matiere: matiere,
+                        notes: notes,
+                        objectif: objectifs.objectif(pour: matiere.id)
+                    )
+                }
 
                 Button { revisionOuverte = true } label: {
                     HStack(spacing: 12) {

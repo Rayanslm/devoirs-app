@@ -3,10 +3,19 @@ import SwiftUI
 struct AccueilView: View {
     @Environment(DevoirsStore.self) private var store
     @Environment(PronoteStore.self) private var pronote
+    @Environment(ObjectifsStore.self) private var objectifs
+    @Environment(FocusStore.self) private var focus
     @AppStorage("autoSyncReminders") private var autoSync = true
     @Environment(\.dynamicTypeSize) private var taille
     @Binding var onglet: Onglet
     var ouvrirMatiere: (Note) -> Void = { _ in }
+    var ouvrirMatiereDirect: (MoyenneMatiere) -> Void = { _ in }
+    var ouvrirDevoirDirect: (Devoir) -> Void = { _ in }
+    var ouvrirCoursLe: (Date) -> Void = { _ in }
+    var ouvrirMentorDirect: (Devoir?) -> Void = { _ in }
+
+    @State private var rechercheOuverte = false
+    @State private var focusOuvert = false
 
     private var salutation: String {
         let heure = Calendar.current.component(.hour, from: .now)
@@ -24,6 +33,8 @@ struct AccueilView: View {
                     entete
                     VStack(alignment: .leading, spacing: 24) {
                         EtatPronote()
+                        bandeauPilotage
+                            .apparitionSection(index: 0)
                         if let prochains = pronote.prochainsCours {
                             Rubrique(titre: Format.jour(prochains.jour), voirTout: {
                                 withAnimation(.snappy) { onglet = .cours }
@@ -87,10 +98,95 @@ struct AccueilView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationDestination(for: Devoir.self) { DevoirDetailView(devoir: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Rechercher", systemImage: "magnifyingglass") {
+                        rechercheOuverte = true
+                    }
+                    .tint(.white)
+                }
+            }
             .avecReglages()
+            .sheet(isPresented: $rechercheOuverte) {
+                RechercheGlobaleSheet(
+                    onOuvrirDevoir: ouvrirDevoirDirect,
+                    onOuvrirMatiere: ouvrirMatiereDirect,
+                    onOuvrirCoursLe: ouvrirCoursLe,
+                    onOuvrirMentor: ouvrirMentorDirect
+                )
+            }
+            .sheet(isPresented: $focusOuvert) {
+                FocusSessionView(devoir: store.prioritaire)
+            }
             .refreshable {
                 await pronote.actualiser()
                 await store.actualiser(synchroniserRappels: autoSync)
+            }
+        }
+    }
+
+    private var minutesDevoirsSemaine: Int {
+        store.aFaire
+            .filter { $0.joursRestants >= 0 && $0.joursRestants <= 7 }
+            .compactMap(\.minutes)
+            .reduce(0, +)
+    }
+
+    private var bandeauPilotage: some View {
+        let gen = pronote.donnees?.moyennes.generale
+        let obj = objectifs.objectifGlobal
+        return VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Button { focusOuvert = true } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("Focus semaine", systemImage: "timer")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(focus.minutesCetteSemaine == 0 ? "Lancer" : Format.duree(focus.minutesCetteSemaine))
+                            .font(.headline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .carte()
+                }
+                .buttonStyle(StyleBoutonRebond())
+
+                Button { withAnimation(.snappy) { onglet = .devoirs } } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("Charge 7 jours", systemImage: "calendar.badge.clock")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(minutesDevoirsSemaine == 0 ? "Léger" : Format.duree(minutesDevoirsSemaine))
+                            .font(.headline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .carte()
+                }
+                .buttonStyle(StyleBoutonRebond())
+            }
+
+            if let obj, let gen {
+                Button { withAnimation(.snappy) { onglet = .notes } } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label("Objectif général", systemImage: "target")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Format.moyenne(gen)) / \(Format.moyenne(obj))")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(gen >= obj ? .green : Color.accentColor)
+                        }
+                        ProgressView(value: min(1, max(0, gen / obj)))
+                            .tint(gen >= obj ? .green : Color.accentColor)
+                    }
+                    .padding(12)
+                    .carte()
+                }
+                .buttonStyle(.plain)
             }
         }
     }

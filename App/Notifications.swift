@@ -325,9 +325,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let key = info["key"] as? String
+        let cleMentor = info["cle"] as? String
         let onglet = info["onglet"] as? String
         DispatchQueue.main.async {
-            if let key, let url = URL(string: "devoirs://devoir/\(key)") {
+            if onglet == "claude", let cleMentor, !cleMentor.isEmpty, cleMentor != "general",
+               let url = URL(string: "devoirs://mentor/\(cleMentor)") {
+                UIApplication.shared.open(url)
+            } else if let key, let url = URL(string: "devoirs://devoir/\(key)") {
                 UIApplication.shared.open(url)
             } else if let onglet, let url = URL(string: "devoirs://onglet/\(onglet)") {
                 UIApplication.shared.open(url)

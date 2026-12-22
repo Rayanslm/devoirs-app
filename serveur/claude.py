@@ -142,12 +142,22 @@ def _tour_precedent_etait_mentor(messages):
     return False
 
 
-def choisir_routage(messages, niveau_demande):
+def choisir_routage(messages, niveau_demande, forcer_route=None):
     """Retourne (niveau_effectif, route, raison) de façon claire et prévisible."""
     dernier = messages[-1] if isinstance(messages[-1], dict) else {}
     texte = (dernier.get("texte") or "").strip()
     image = bool(dernier.get("image"))
     mention = detecter_mention_explicite(texte)
+
+    # 0. Forçage explicite demandé par l'app (bouton « Relancer avec @Mentor / Gemini »)
+    if forcer_route == "mentor":
+        niveau = "maximum" if len(texte) > 600 else "approfondi"
+        return niveau, "mentor", "force_mentor"
+    if forcer_route == "gemini":
+        niveau = "approfondi" if (image or MOTS_COMPLEXES.search(texte) or len(texte) > 220) else (
+            "rapide" if len(texte) <= 80 else "equilibre"
+        )
+        return niveau, "gemini", "force_gemini"
 
     # 1. Modes manuels : respectés par défaut, surchargés uniquement par une mention explicite
     if niveau_demande in NIVEAUX:
@@ -369,7 +379,10 @@ def preparer(corps):
         niveau_demande = demande.get("niveau") or "auto"
         if niveau_demande not in NIVEAUX:
             niveau_demande = "auto"
-        niveau, route, raison = choisir_routage(messages, niveau_demande)
+        forcer_route = demande.get("forcer_route")
+        if forcer_route not in ("gemini", "mentor"):
+            forcer_route = None
+        niveau, route, raison = choisir_routage(messages, niveau_demande, forcer_route=forcer_route)
         print(f"routage ({raison}) -> {niveau} via {route}", flush=True)
         modele, effort = NIVEAUX[niveau]
         conv = []
@@ -661,8 +674,9 @@ def demarrer_job(question):
         return 429, {}
     _nettoyer_jobs()
     job_id = uuid.uuid4().hex
+    route_effective = "mentor" if (route == "mentor" and pont_actif()) else "gemini"
     try:
-        _ecrire_job(job_id, {"statut": "en_cours", "cree": time.time()})
+        _ecrire_job(job_id, {"statut": "en_cours", "cree": time.time(), "route": route_effective, "niveau": niveau})
     except OSError as exc:
         OCCUPE.release()
         print(f"job {job_id} écriture impossible : {type(exc).__name__}", flush=True)
@@ -672,7 +686,7 @@ def demarrer_job(question):
         args=(job_id, question, messages, modele, effort, niveau, route),
         daemon=True,
     ).start()
-    return 202, {"job_id": job_id}
+    return 202, {"job_id": job_id, "route": route_effective, "niveau": niveau}
 
 
 def resultat_job(corps):

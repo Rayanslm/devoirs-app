@@ -2,8 +2,13 @@ import SwiftUI
 
 struct CoursView: View {
     @Environment(PronoteStore.self) private var pronote
+    @Binding var jourDemande: Date?
     @Namespace private var selecteurJour
     @State private var choix: Date?
+
+    init(jourDemande: Binding<Date?> = .constant(nil)) {
+        _jourDemande = jourDemande
+    }
 
     private var jours: [Date] { pronote.joursDeCours }
 
@@ -85,6 +90,17 @@ struct CoursView: View {
             }
             .avecReglages()
             .sensoryFeedback(.selection, trigger: jour)
+            .onAppear { consommerJourDemande() }
+            .onChange(of: jourDemande) { _, _ in consommerJourDemande() }
+        }
+    }
+
+    private func consommerJourDemande() {
+        guard let cible = jourDemande else { return }
+        jourDemande = nil
+        let debut = Calendar.current.startOfDay(for: cible)
+        if let match = jours.first(where: { Calendar.current.isDate($0, inSameDayAs: debut) }) {
+            selectionner(match)
         }
     }
 

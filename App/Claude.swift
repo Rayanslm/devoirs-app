@@ -1,9 +1,11 @@
 import Foundation
 import Network
 import Observation
+import PDFKit
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct MessageClaude: Identifiable, Hashable, Codable {
     enum Auteur: String, Codable { case eleve, claude }
@@ -15,14 +17,31 @@ struct MessageClaude: Identifiable, Hashable, Codable {
     var source: String?
     /// Souvenirs enregistrés automatiquement pendant cette réponse.
     var memoiresAjoutees: [String]?
+    /// Pièce jointe PDF (texte extrait localement via PDFKit, envoyé uniquement au backend).
+    var pdfNom: String?
+    var pdfPages: Int?
+    var pdfTexte: String?
 
-    init(id: UUID = UUID(), auteur: Auteur, texte: String, imageBase64: String? = nil, source: String? = nil, memoiresAjoutees: [String]? = nil) {
+    init(
+        id: UUID = UUID(),
+        auteur: Auteur,
+        texte: String,
+        imageBase64: String? = nil,
+        source: String? = nil,
+        memoiresAjoutees: [String]? = nil,
+        pdfNom: String? = nil,
+        pdfPages: Int? = nil,
+        pdfTexte: String? = nil
+    ) {
         self.id = id
         self.source = source
         self.auteur = auteur
         self.texte = texte
         self.imageBase64 = imageBase64
         self.memoiresAjoutees = memoiresAjoutees
+        self.pdfNom = pdfNom
+        self.pdfPages = pdfPages
+        self.pdfTexte = pdfTexte
     }
 }
 
@@ -103,6 +122,7 @@ final class ClaudeStore {
     private struct JobEnCours: Codable {
         let jobId: String
         let debut: Date
+        var route: String?
     }
 
     private struct EnvoiHorsLigne: Codable {
@@ -113,10 +133,13 @@ final class ClaudeStore {
 
     private struct ReponseDemarrer: Decodable {
         let job_id: String
+        let route: String?
+        let niveau: String?
     }
 
     private struct ReponseJob: Decodable {
         let statut: String
+        let route: String?
         let reponse: String?
         let source: String?
         let mode_effectif: String?
@@ -131,6 +154,8 @@ final class ClaudeStore {
 
     private(set) var conversations: [String: [MessageClaude]] = [:]
     private(set) var enAttente: Set<String> = []
+    /// Route active par conversation ("mentor" ou "gemini"), pour afficher la bonne IA en temps réel.
+    private(set) var routesEnCours: [String: String] = [:]
     private(set) var erreurs: [String: String] = [:]
     /// Messages nouvellement reçus pendant cette session (pour l'affichage progressif).
     private(set) var nouveauxIds: Set<UUID> = []
@@ -164,8 +189,9 @@ final class ClaudeStore {
             let maintenant = Date.now
             jobsEnCours = jobs.filter { maintenant.timeIntervalSince($0.value.debut) < Self.dureeMaxJob }
             sauvegarderJobs()
-            for cle in jobsEnCours.keys {
+            for (cle, job) in jobsEnCours {
                 enAttente.insert(cle)
+                if let r = job.route { routesEnCours[cle] = r }
             }
             if !jobsEnCours.isEmpty {
                 Task { @MainActor in
@@ -226,10 +252,25 @@ final class ClaudeStore {
         }
     }
 
-    func envoyer(_ texte: String, imageBase64: String? = nil, cle: String, contexte: String) async {
+    func envoyer(
+        _ texte: String,
+        imageBase64: String? = nil,
+        pdfNom: String? = nil,
+        pdfPages: Int? = nil,
+        pdfTexte: String? = nil,
+        cle: String,
+        contexte: String
+    ) async {
         let question = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!question.isEmpty || imageBase64 != nil), !enAttente.contains(cle) else { return }
-        let msg = MessageClaude(auteur: .eleve, texte: question, imageBase64: imageBase64)
+        guard (!question.isEmpty || imageBase64 != nil || pdfTexte != nil), !enAttente.contains(cle) else { return }
+        let msg = MessageClaude(
+            auteur: .eleve,
+            texte: question,
+            imageBase64: imageBase64,
+            pdfNom: pdfNom,
+            pdfPages: pdfPages,
+            pdfTexte: pdfTexte
+        )
         withAnimation(.snappy) {
             conversations[cle, default: []].append(msg)
             tronquer(cle)
@@ -238,25 +279,61 @@ final class ClaudeStore {
         await demander(cle: cle, contexte: contexte)
     }
 
+    /// Supprime la réponse IA visée (et ce qui suit) puis relance la question précédente avec l'autre IA.
+    func regenererAvec(messageId: UUID, autreRoute: String, cle: String, contexte: String) async {
+        guard !enAttente.contains(cle), let liste = conversations[cle],
+              let idx = liste.firstIndex(where: { $0.id == messageId }), idx > 0 else { return }
+        withAnimation(.snappy) {
+            conversations[cle] = Array(liste.prefix(idx))
+        }
+        sauvegarder()
+        await demander(cle: cle, contexte: contexte, forcerRoute: autreRoute)
+    }
+
+    /// Modifie un message élève (tronque les réponses suivantes) et renvoie la question.
+    func modifierEtRenvoyer(messageId: UUID, nouveauTexte: String, cle: String, contexte: String) async {
+        let propre = nouveauTexte.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !enAttente.contains(cle), !propre.isEmpty, var liste = conversations[cle],
+              let idx = liste.firstIndex(where: { $0.id == messageId && $0.auteur == .eleve }) else { return }
+        let ancien = liste[idx]
+        let remplace = MessageClaude(
+            id: ancien.id,
+            auteur: .eleve,
+            texte: propre,
+            imageBase64: ancien.imageBase64,
+            pdfNom: ancien.pdfNom,
+            pdfPages: ancien.pdfPages,
+            pdfTexte: ancien.pdfTexte
+        )
+        liste[idx] = remplace
+        withAnimation(.snappy) {
+            conversations[cle] = Array(liste.prefix(idx + 1))
+        }
+        sauvegarder()
+        await demander(cle: cle, contexte: contexte)
+    }
+
     /// Redemande une réponse au dernier message, après une erreur (ou reprend le job déjà lancé s'il est encore frais).
-    func demander(cle: String, contexte: String) async {
+    func demander(cle: String, contexte: String, forcerRoute: String? = nil) async {
         guard !enAttente.contains(cle), messages(cle).last?.auteur == .eleve else { return }
         erreurs[cle] = nil
 
-        // Si un job récent existe déjà pour cette conversation (ex. micro-coupure réseau), on reprend son suivi.
-        if let job = jobsEnCours[cle], Date.now.timeIntervalSince(job.debut) < Self.dureeMaxJob {
+        // Si un job récent existe déjà pour cette conversation (et pas de forçage explicite), on reprend son suivi.
+        if forcerRoute == nil, let job = jobsEnCours[cle], Date.now.timeIntervalSince(job.debut) < Self.dureeMaxJob {
             enAttente.insert(cle)
+            if let r = job.route { routesEnCours[cle] = r }
             let tache = lancerPolling(cle: cle, job: job)
             await tache.value
             return
         }
 
         enAttente.insert(cle)
+        if let forcerRoute { routesEnCours[cle] = forcerRoute }
         let relais = RelaisArrierePlan("MentorDemarrer")
         defer { relais.terminer() }
 
         do {
-            let question = try preparerPayload(messages(cle), contexte: contexte)
+            let question = try preparerPayload(messages(cle), contexte: contexte, forcerRoute: forcerRoute)
             let statut: Int, data: Data
             do {
                 (statut, data) = try await Liaison.demander("claude/demarrer", corps: question, delai: 20)
@@ -270,8 +347,9 @@ final class ClaudeStore {
             case 202:
                 retirerFileHorsLigne(cle)
                 let rep = try JSONDecoder().decode(ReponseDemarrer.self, from: data)
-                let job = JobEnCours(jobId: rep.job_id, debut: .now)
+                let job = JobEnCours(jobId: rep.job_id, debut: .now, route: rep.route ?? forcerRoute)
                 jobsEnCours[cle] = job
+                if let r = job.route { routesEnCours[cle] = r }
                 sauvegarderJobs()
                 let tache = lancerPolling(cle: cle, job: job)
                 await tache.value
@@ -281,8 +359,9 @@ final class ClaudeStore {
                 let (reponse, source) = try await appelerSynchrone(question)
                 enregistrerReponse(cle: cle, reponse: reponse, source: source, memoiresAjoutees: nil)
                 enAttente.remove(cle)
+                routesEnCours.removeValue(forKey: cle)
             case 413:
-                throw ErreurClaude(message: "Le message ou la photo est trop lourd. Essaie avec une image plus légère ou une nouvelle conversation.")
+                throw ErreurClaude(message: "Le message ou la pièce jointe est trop lourd. Essaie avec un fichier plus léger ou une nouvelle conversation.")
             case 429:
                 throw ErreurClaude(message: "Mentor répond déjà à une autre question. Réessaie dans un instant.")
             default:
@@ -291,12 +370,14 @@ final class ClaudeStore {
         } catch let erreur as ErreurClaude {
             retirerFileHorsLigne(cle)
             enAttente.remove(cle)
+            routesEnCours.removeValue(forKey: cle)
             erreurs[cle] = erreur.message
         } catch is CancellationError {
             // Interrompu proprement
         } catch {
             // Coupure réseau avant même d'obtenir un job_id : on met en file hors-ligne
             enAttente.remove(cle)
+            routesEnCours.removeValue(forKey: cle)
             fileHorsLigne[cle] = EnvoiHorsLigne(cle: cle, contexte: contexte, date: .now)
             enAttenteReseau.insert(cle)
             sauvegarderFileHorsLigne()
@@ -354,6 +435,9 @@ final class ClaudeStore {
                     let rep = try JSONDecoder().decode(ReponseJob.self, from: data)
                     switch rep.statut {
                     case "en_cours":
+                        if let r = rep.route, routesEnCours[cle] != r {
+                            routesEnCours[cle] = r
+                        }
                         continue
                     case "termine":
                         retirerJob(cle)
@@ -428,6 +512,7 @@ final class ClaudeStore {
 
     private func retirerJob(_ cle: String) {
         jobsEnCours.removeValue(forKey: cle)
+        routesEnCours.removeValue(forKey: cle)
         sauvegarderJobs()
     }
 
@@ -609,10 +694,20 @@ final class ClaudeStore {
 
     private struct ErreurClaude: Error { let message: String }
 
-    private func preparerPayload(_ messages: [MessageClaude], contexte: String) throws -> Data {
+    private func preparerPayload(_ messages: [MessageClaude], contexte: String, forcerRoute: String? = nil) throws -> Data {
         let recents = Array(messages.suffix(20))
         let payloadMessages: [[String: Any]] = recents.enumerated().map { idx, m in
-            var obj: [String: Any] = ["role": m.auteur.rawValue, "texte": m.texte]
+            var texteFinal = m.texte
+            if let pdf = m.pdfTexte, !pdf.isEmpty {
+                let nom = m.pdfNom ?? "document.pdf"
+                if idx >= recents.count - 2 {
+                    let intro = texteFinal.isEmpty ? "Analyse ce document PDF." : texteFinal
+                    texteFinal = "\(intro)\n\n[Contenu extrait du PDF « \(nom) » :]\n\(pdf)"
+                } else {
+                    texteFinal = texteFinal.isEmpty ? "[PDF joint précédemment : \(nom)]" : "\(texteFinal) [PDF : \(nom)]"
+                }
+            }
+            var obj: [String: Any] = ["role": m.auteur.rawValue, "texte": texteFinal]
             if let src = m.source {
                 obj["source"] = src
             }
@@ -621,11 +716,15 @@ final class ClaudeStore {
             }
             return obj
         }
-        return try JSONSerialization.data(withJSONObject: [
+        var payload: [String: Any] = [
             "contexte": contexte,
             "niveau": UserDefaults.standard.string(forKey: Intelligence.cle) ?? Intelligence.auto.rawValue,
             "messages": payloadMessages,
-        ])
+        ]
+        if let forcerRoute {
+            payload["forcer_route"] = forcerRoute
+        }
+        return try JSONSerialization.data(withJSONObject: payload)
     }
 
     private func appelerSynchrone(_ question: Data) async throws -> (String, String?) {
@@ -670,6 +769,27 @@ enum ContexteClaude {
         return parties.joined(separator: "\n\n")
     }
 
+    static func matiere(_ matiere: MoyenneMatiere, notes: [Note], objectif: Double?) -> String {
+        var parties = [
+            "Date du jour : \(Format.jourComplet(.now))",
+            "Matière : \(matiere.nom)",
+            "Moyenne actuelle : \(Format.moyenne(matiere.moyenne))/20 (classe : \(Format.moyenne(matiere.classe))/20)",
+        ]
+        if let objectif {
+            parties.append("Objectif de moyenne fixé par l'élève : \(Format.moyenne(objectif))/20")
+        }
+        let tendance = ObjectifsStore.tendance(notes: notes)
+        if tendance != .insuffisant {
+            parties.append("Tendance récente : \(tendance.libelle)")
+        }
+        if !notes.isEmpty {
+            parties.append("Notes de cette matière :\n" + notes.prefix(15).map {
+                "- \($0.date) : \($0.note.map(Format.note) ?? $0.mention)/\(Format.note($0.sur)) coef. \(Format.note($0.coef)) \($0.commentaire)"
+            }.joined(separator: "\n"))
+        }
+        return parties.joined(separator: "\n\n")
+    }
+
     static func general(store: DevoirsStore, pronote: PronoteStore) -> String {
         var parties = ["Date du jour : \(Format.jourComplet(.now))"]
         parties.append("Devoirs à faire :\n" + store.aFaire.map {
@@ -693,9 +813,14 @@ struct ClaudeView: View {
     @Environment(DevoirsStore.self) private var store
     @Environment(PronoteStore.self) private var pronote
     @Environment(ClaudeStore.self) private var claude
+    @Binding var devoirAOuvrirExterne: Devoir?
     @State private var historiqueOuvert = false
     @State private var memoireOuverte = false
     @State private var devoirAOuvrir: Devoir?
+
+    init(devoirAOuvrirExterne: Binding<Devoir?> = .constant(nil)) {
+        _devoirAOuvrirExterne = devoirAOuvrirExterne
+    }
 
     var body: some View {
         NavigationStack {
@@ -731,6 +856,44 @@ struct ClaudeView: View {
                 .sheet(item: $devoirAOuvrir) { d in
                     ClaudeDevoirView(devoir: d)
                 }
+                .onAppear { consommerDevoirExterne() }
+                .onChange(of: devoirAOuvrirExterne) { _, _ in consommerDevoirExterne() }
+        }
+    }
+
+    private func consommerDevoirExterne() {
+        guard let cible = devoirAOuvrirExterne else { return }
+        devoirAOuvrirExterne = nil
+        devoirAOuvrir = cible
+    }
+}
+
+/// Conversation contextuelle liée à une matière (depuis l'onglet Notes).
+struct ClaudeMatiereView: View {
+    @Environment(\.dismiss) private var dismiss
+    let matiere: MoyenneMatiere
+    let notes: [Note]
+    let objectif: Double?
+
+    var body: some View {
+        NavigationStack {
+            ConversationClaude(
+                cle: "matiere-\(matiere.id)",
+                suggestions: [
+                    "Comment remonter ma moyenne ?",
+                    "Analyse mes points faibles",
+                    "Plan de révision sur 7 jours",
+                    "Interroge-moi"
+                ],
+                contexte: { ContexteClaude.matiere(matiere, notes: notes, objectif: objectif) }
+            )
+            .navigationTitle("Mentor · \(matiere.nom)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fermer", systemImage: "xmark") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -770,12 +933,27 @@ struct ConversationClaude: View {
     @State private var cameraOuverte = false
     @State private var photoBase64: String?
     @State private var photoApercu: UIImage?
+    @State private var importPDFOuvert = false
+    @State private var pdfNom: String?
+    @State private var pdfPages: Int?
+    @State private var pdfTexte: String?
+    @State private var erreurPDF: String?
+    @State private var messageAModifier: MessageClaude?
+    @State private var texteEdition = ""
     @FocusState private var saisie: Bool
 
     private var attend: Bool { claude.enAttente.contains(cle) }
+    private var routeActive: String? { claude.routesEnCours[cle] }
+    private var libelleAttente: String {
+        switch routeActive {
+        case "mentor": return "@Mentor travaille dessus…"
+        case "gemini": return "Gemini réfléchit…"
+        default: return "Mentor réfléchit…"
+        }
+    }
     private var enAttenteReseau: Bool { claude.enAttenteReseau.contains(cle) }
     private var peutEnvoyer: Bool {
-        (!texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || photoBase64 != nil) && !attend && !enAttenteReseau
+        (!texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || photoBase64 != nil || pdfTexte != nil) && !attend && !enAttenteReseau
     }
 
     var body: some View {
@@ -788,7 +966,22 @@ struct ConversationClaude: View {
                             cle: cle,
                             message: msg,
                             animer: claude.nouveauxIds.contains(msg.id),
-                            finAnimation: { claude.marquerAnime(msg.id) }
+                            finAnimation: { claude.marquerAnime(msg.id) },
+                            desactiverActions: attend,
+                            onRelancerAvec: { autreRoute in
+                                Task {
+                                    await claude.regenererAvec(
+                                        messageId: msg.id,
+                                        autreRoute: autreRoute,
+                                        cle: cle,
+                                        contexte: contexte()
+                                    )
+                                }
+                            },
+                            onModifier: {
+                                texteEdition = msg.texte
+                                messageAModifier = msg
+                            }
                         )
                         .transition(.asymmetric(
                             insertion: .move(edge: .bottom).combined(with: .opacity),
@@ -797,11 +990,18 @@ struct ConversationClaude: View {
                     }
                     if attend {
                         HStack(spacing: 10) {
-                            Image(systemName: "sparkles")
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(Color.claude)
-                                .symbolEffect(.pulse)
-                            Text("Mentor réfléchit…")
+                            if routeActive == "gemini" {
+                                Image(systemName: "sparkle")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .symbolEffect(.pulse)
+                            } else {
+                                Image(systemName: "sparkles")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(Color.claude)
+                                    .symbolEffect(.pulse)
+                            }
+                            Text(libelleAttente)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -857,6 +1057,56 @@ struct ConversationClaude: View {
         .safeAreaInset(edge: .bottom) { barre }
         .sensoryFeedback(.impact(weight: .light), trigger: compteurEnvois)
         .photosPicker(isPresented: $photothequeOuverte, selection: $photoSelection, matching: .images)
+        .fileImporter(isPresented: $importPDFOuvert, allowedContentTypes: [.pdf]) { resultat in
+            gererImportPDF(resultat)
+        }
+        .alert("PDF non lisible", isPresented: Binding(get: { erreurPDF != nil }, set: { if !$0 { erreurPDF = nil } })) {
+            Button("OK", role: .cancel) { erreurPDF = nil }
+        } message: {
+            Text(erreurPDF ?? "")
+        }
+        .sheet(item: $messageAModifier) { msg in
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Modifie ta question puis renvoie-la. Les messages suivants seront remplacés.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $texteEdition)
+                        .font(.body)
+                        .padding(10)
+                        .frame(minHeight: 160)
+                        .carte()
+                    Spacer()
+                }
+                .padding(20)
+                .background(Color(.systemGroupedBackground))
+                .navigationTitle("Modifier le message")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Annuler") { messageAModifier = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Renvoyer") {
+                            let cible = msg
+                            let nouveau = texteEdition
+                            messageAModifier = nil
+                            Task {
+                                await claude.modifierEtRenvoyer(
+                                    messageId: cible.id,
+                                    nouveauTexte: nouveau,
+                                    cle: cle,
+                                    contexte: contexte()
+                                )
+                            }
+                        }
+                        .disabled(texteEdition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .fullScreenCover(isPresented: $cameraOuverte) {
             CameraPicker { image in
                 cameraOuverte = false
@@ -909,8 +1159,8 @@ struct ConversationClaude: View {
                     .symbolEffect(.breathe)
             }
             Text("Pose ta question").font(Typo.titreSection)
-            Text("Gemini · Texte & photos d'exercices").font(.footnote.weight(.medium)).tracking(0.2).foregroundStyle(Color.claude)
-            Text("Mentor t'explique, t'interroge et relit ton travail ou une photo d'exercice. Il peut se tromper : vérifie les points importants.")
+            Text("Gemini & @Mentor · Texte, photos & PDF").font(.footnote.weight(.medium)).tracking(0.2).foregroundStyle(Color.claude)
+            Text("Mentor t'explique, t'interroge et analyse tes devoirs, photos d'exercices ou cours en PDF. Il peut se tromper : vérifie les points importants.")
                 .font(.subheadline)
                 .lineSpacing(3)
                 .foregroundStyle(.secondary)
@@ -956,6 +1206,42 @@ struct ConversationClaude: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            if let nom = pdfNom {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.richtext.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.claude)
+                        .frame(width: 44, height: 44)
+                        .background(Color.claude.opacity(0.12), in: .rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(nom)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(pdfPages.map { "\($0) page\($0 > 1 ? "s" : "") · Texte extrait prêt à envoyer" } ?? "PDF prêt à envoyer")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(.snappy) {
+                            pdfNom = nil
+                            pdfPages = nil
+                            pdfTexte = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Retirer le PDF")
+                }
+                .padding(10)
+                .carte()
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     choixNiveau
@@ -983,8 +1269,12 @@ struct ConversationClaude: View {
                         saisie = false
                         photothequeOuverte = true
                     }
+                    Button("Importer un PDF", systemImage: "doc.text") {
+                        saisie = false
+                        importPDFOuvert = true
+                    }
                 } label: {
-                    Image(systemName: photoApercu == nil ? "plus.circle.fill" : "photo.fill")
+                    Image(systemName: (photoApercu == nil && pdfNom == nil) ? "plus.circle.fill" : (pdfNom != nil ? "doc.fill" : "photo.fill"))
                         .font(.title2.weight(.medium))
                         .foregroundStyle(Color.claude)
                         .frame(width: 40, height: 44)
@@ -1041,12 +1331,56 @@ struct ConversationClaude: View {
 
     private func envoyer(_ question: String) {
         let img = photoBase64
+        let pNom = pdfNom
+        let pPages = pdfPages
+        let pTexte = pdfTexte
         texte = ""
         photoBase64 = nil
         photoApercu = nil
+        pdfNom = nil
+        pdfPages = nil
+        pdfTexte = nil
         saisie = false
         compteurEnvois += 1
-        Task { await claude.envoyer(question, imageBase64: img, cle: cle, contexte: contexte()) }
+        Task {
+            await claude.envoyer(
+                question,
+                imageBase64: img,
+                pdfNom: pNom,
+                pdfPages: pPages,
+                pdfTexte: pTexte,
+                cle: cle,
+                contexte: contexte()
+            )
+        }
+    }
+
+    private func gererImportPDF(_ resultat: Result<URL, Error>) {
+        guard case .success(let url) = resultat else { return }
+        let acces = url.startAccessingSecurityScopedResource()
+        defer { if acces { url.stopAccessingSecurityScopedResource() } }
+        guard let doc = PDFDocument(url: url) else {
+            erreurPDF = "Impossible d'ouvrir ce fichier PDF."
+            return
+        }
+        var extraits: [String] = []
+        let limitePages = min(doc.pageCount, 12)
+        for i in 0..<limitePages {
+            if let page = doc.page(at: i), let txt = page.string?.trimmingCharacters(in: .whitespacesAndNewlines), !txt.isEmpty {
+                extraits.append("--- Page \(i + 1) ---\n\(txt)")
+            }
+        }
+        let combine = extraits.joined(separator: "\n\n")
+        if combine.isEmpty {
+            erreurPDF = "Ce PDF ne contient pas de texte sélectionnable (ex. document scanné). Envoie plutôt une photo des pages."
+            return
+        }
+        let coupe = combine.count > 14_000 ? String(combine.prefix(14_000)) + "\n\n[Suite tronquée]" : combine
+        withAnimation(.snappy) {
+            pdfNom = url.lastPathComponent
+            pdfPages = doc.pageCount
+            pdfTexte = coupe
+        }
     }
 
     /// Redimensionne à max 1024 px et compresse en JPEG (~80-220 Ko) pour un envoi rapide.
@@ -1075,10 +1409,14 @@ struct BulleClaude: View {
     let message: MessageClaude
     let animer: Bool
     let finAnimation: () -> Void
+    var desactiverActions = false
+    var onRelancerAvec: ((String) -> Void)? = nil
+    var onModifier: (() -> Void)? = nil
 
     @State private var texteVisible = ""
     @State private var copie = false
     @State private var memoiresOuvertes = false
+    @State private var zoomPhotoOuvert = false
 
     private var imageJointe: UIImage? {
         guard let b64 = message.imageBase64, let data = Data(base64Encoded: b64) else { return nil }
@@ -1089,11 +1427,36 @@ struct BulleClaude: View {
         if message.auteur == .eleve {
             VStack(alignment: .trailing, spacing: 8) {
                 if let img = imageJointe {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: 210, maxHeight: 210)
-                        .clipShape(.rect(cornerRadius: 16))
+                    Button { zoomPhotoOuvert = true } label: {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: 210, maxHeight: 210)
+                            .clipShape(.rect(cornerRadius: 16))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Agrandir la photo d'exercice")
+                    .fullScreenCover(isPresented: $zoomPhotoOuvert) {
+                        PhotoZoomView(image: img)
+                    }
+                }
+                if let nom = message.pdfNom {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.richtext.fill")
+                            .font(.subheadline)
+                        Text(nom)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        if let p = message.pdfPages {
+                            Text("· \(p) p.")
+                                .font(.caption2.monospacedDigit())
+                                .opacity(0.85)
+                        }
+                    }
+                    .foregroundStyle(Color(.systemBackground))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.claude.opacity(0.85), in: .capsule)
                 }
                 if !message.texte.isEmpty {
                     Text(message.texte)
@@ -1101,6 +1464,19 @@ struct BulleClaude: View {
                         .padding(.horizontal, 15)
                         .padding(.vertical, 11)
                         .background(Color.claude, in: .rect(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 6, topTrailingRadius: 22))
+                }
+            }
+            .contentShape(.rect)
+            .contextMenu {
+                if !message.texte.isEmpty {
+                    Button("Copier", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = message.texte
+                    }
+                    if let onModifier, !desactiverActions {
+                        Button("Modifier et renvoyer", systemImage: "pencil") {
+                            onModifier()
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1129,6 +1505,20 @@ struct BulleClaude: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Voir ce que Mentor a mémorisé")
+                    }
+                    if let source = message.source, let onRelancerAvec, !desactiverActions {
+                        let autre = source == "mentor" ? "gemini" : "mentor"
+                        let libelle = autre == "mentor" ? "@Mentor" : "Gemini"
+                        Button {
+                            onRelancerAvec(autre)
+                        } label: {
+                            Label(libelle, systemImage: "arrow.triangle.2.circlepath")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(autre == "mentor" ? "Relancer avec @Mentor" : "Relancer avec Gemini")
                     }
                     Spacer()
                     Button {
@@ -1218,6 +1608,80 @@ struct BulleClaude: View {
     }
 }
 
+
+// MARK: - Visionneuse photo plein écran (pinch-to-zoom + double tap)
+
+struct PhotoZoomView: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+
+    @State private var echelle: CGFloat = 1
+    @State private var derniereEchelle: CGFloat = 1
+    @State private var decalage: CGSize = .zero
+    @State private var dernierDecalage: CGSize = .zero
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(echelle)
+                .offset(decalage)
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { val in
+                            echelle = min(5, max(1, derniereEchelle * val.magnification))
+                        }
+                        .onEnded { _ in
+                            if echelle <= 1.05 {
+                                withAnimation(.snappy) {
+                                    echelle = 1
+                                    decalage = .zero
+                                }
+                                dernierDecalage = .zero
+                            }
+                            derniereEchelle = echelle
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture()
+                        .onChanged { val in
+                            guard echelle > 1.05 else { return }
+                            decalage = CGSize(
+                                width: dernierDecalage.width + val.translation.width,
+                                height: dernierDecalage.height + val.translation.height
+                            )
+                        }
+                        .onEnded { _ in
+                            dernierDecalage = decalage
+                        }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation(.spring(duration: 0.3, bounce: 0.15)) {
+                        if echelle > 1.2 {
+                            echelle = 1
+                            derniereEchelle = 1
+                            decalage = .zero
+                            dernierDecalage = .zero
+                        } else {
+                            echelle = 2.5
+                            derniereEchelle = 2.5
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(20)
+            }
+            .accessibilityLabel("Fermer la photo")
+        }
+    }
+}
 
 // MARK: - Appareil photo direct pour exercices
 

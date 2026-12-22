@@ -8,6 +8,7 @@ struct DevoirDetailView: View {
     @State private var vue = Vue.aFaire
     @State private var claudeOuvert = false
     @State private var revisionOuverte = false
+    @State private var focusOuvert = false
 
     init(devoir: Devoir) { initial = devoir }
 
@@ -195,16 +196,31 @@ struct DevoirDetailView: View {
                     .buttonStyle(.glass)
                 }
             } else {
-                Button {
-                    Task { await store.commencer(devoir) }
-                } label: {
-                    Label("Commencer · \(devoir.dureeTexte)", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await store.commencer(devoir) }
+                    } label: {
+                        Label("Commencer · \(devoir.dureeTexte)", systemImage: "play.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(devoir.couleurMatiere)
+
+                    Button {
+                        focusOuvert = true
+                    } label: {
+                        Label("Focus", systemImage: "timer")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Lancer une session Focus sur ce devoir")
                 }
-                .buttonStyle(.glassProminent)
-                .tint(devoir.couleurMatiere)
+                .sheet(isPresented: $focusOuvert) {
+                    FocusSessionView(devoir: devoir)
+                }
             }
         }
     }

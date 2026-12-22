@@ -14,14 +14,36 @@ struct Racine: View {
     @State private var cheminDevoirs = NavigationPath()
     @State private var cheminNotes = NavigationPath()
     @State private var matiereAOuvrir: MoyenneMatiere?
+    @State private var jourCoursAOuvrir: Date?
+    @State private var devoirMentorAOuvrir: Devoir?
 
     var body: some View {
         TabView(selection: $onglet) {
             Tab("Accueil", systemImage: "house.fill", value: Onglet.accueil) {
-                AccueilView(onglet: $onglet, ouvrirMatiere: ouvrirMatiere)
+                AccueilView(
+                    onglet: $onglet,
+                    ouvrirMatiere: ouvrirMatiere,
+                    ouvrirMatiereDirect: { m in
+                        matiereAOuvrir = m
+                        onglet = .notes
+                    },
+                    ouvrirDevoirDirect: { d in
+                        cheminDevoirs = NavigationPath()
+                        cheminDevoirs.append(d)
+                        onglet = .devoirs
+                    },
+                    ouvrirCoursLe: { jour in
+                        jourCoursAOuvrir = jour
+                        onglet = .cours
+                    },
+                    ouvrirMentorDirect: { d in
+                        devoirMentorAOuvrir = d
+                        onglet = .claude
+                    }
+                )
             }
             Tab("Cours", systemImage: "calendar", value: Onglet.cours) {
-                CoursView()
+                CoursView(jourDemande: $jourCoursAOuvrir)
             }
             Tab("Devoirs", systemImage: "checklist", value: Onglet.devoirs) {
                 DevoirsView(chemin: $cheminDevoirs)
@@ -30,7 +52,7 @@ struct Racine: View {
                 NotesView(chemin: $cheminNotes, matiereAOuvrir: $matiereAOuvrir)
             }
             Tab("Mentor", systemImage: "sparkles", value: Onglet.claude) {
-                ClaudeView()
+                ClaudeView(devoirAOuvrirExterne: $devoirMentorAOuvrir)
             }
         }
         .tabBarMinimizeBehavior(.never)
@@ -75,6 +97,13 @@ struct Racine: View {
             onglet = .devoirs
             cheminDevoirs = NavigationPath()
             cheminDevoirs.append(devoir)
+        case "mentor":
+            let cle = url.pathComponents.last ?? ""
+            onglet = .claude
+            if !cle.isEmpty && cle != ClaudeStore.generale,
+               let devoir = store.devoirs.first(where: { $0.key == cle }) {
+                devoirMentorAOuvrir = devoir
+            }
         case "onglet":
             let cible = url.pathComponents.last?.lowercased() ?? ""
             switch cible {

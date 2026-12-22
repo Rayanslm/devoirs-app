@@ -9,6 +9,8 @@ struct DevoirsApp: App {
     @State private var store = DevoirsStore()
     @State private var pronote = PronoteStore()
     @State private var claude = ClaudeStore()
+    @State private var objectifs = ObjectifsStore()
+    @State private var focus = FocusStore()
     @AppStorage(StylePolice.cle) private var stylePoliceRaw = StylePolice.systeme.rawValue
     @AppStorage(CouleurAccent.cle) private var couleurAccentRaw = CouleurAccent.indigo.rawValue
 
@@ -21,6 +23,8 @@ struct DevoirsApp: App {
                 .environment(store)
                 .environment(pronote)
                 .environment(claude)
+                .environment(objectifs)
+                .environment(focus)
                 .fontDesign(stylePolice.design)
                 .tint(couleurAccent.couleur)
         }
@@ -159,13 +163,13 @@ final class DevoirsStore {
 
     // MARK: Live Activity
 
-    func commencer(_ devoir: Devoir) async {
+    func commencer(_ devoir: Devoir, minutes dureePersonnalisee: Int? = nil) async {
         await terminerSession()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             afficher("Active les Activités en direct dans Réglages › Scolar")
             return
         }
-        let minutes = max(devoir.minutes ?? 30, 5)
+        let minutes = max(dureePersonnalisee ?? devoir.minutes ?? 30, 5)
         let attributs = SessionTravailAttributes(
             devoirKey: devoir.key, matiere: devoir.matiere, titre: devoir.titre, symbole: devoir.symbole,
             categorie: devoir.categorie ?? "", minutes: minutes, prepare: devoir.prepare)
